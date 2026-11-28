@@ -15,15 +15,15 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Api", "src\Host\Ilmi.A
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Modules", "Modules", "{EC447DCF-ABFA-6E24-52A5-D7FD48A5C558}"
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "UsersIdentity", "UsersIdentity", "{C599869D-5A0E-4C94-5258-AB50A4A35A55}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Users", "Users", "{C599869D-5A0E-4C94-5258-AB50A4A35A55}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Presentation", "src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Presentation\Ilmi.Modules.UsersIdentity.Presentation.csproj", "{8A90D06F-EC1A-4074-BC68-219FC8AB263B}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Presentation", "src\Modules\Users\Ilmi.Modules.UsersIdentity.Presentation\Ilmi.Modules.UsersIdentity.Presentation.csproj", "{8A90D06F-EC1A-4074-BC68-219FC8AB263B}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Application", "src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Application\Ilmi.Modules.UsersIdentity.Application.csproj", "{1B958CC1-0460-4F88-BE27-D36F8A409A9D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Application", "src\Modules\Users\Ilmi.Modules.UsersIdentity.Application\Ilmi.Modules.UsersIdentity.Application.csproj", "{1B958CC1-0460-4F88-BE27-D36F8A409A9D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Domain", "src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Domain\Ilmi.Modules.UsersIdentity.Domain.csproj", "{D99FD735-8C8D-452D-B2A3-AD0F9CD2033F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Domain", "src\Modules\Users\Ilmi.Modules.UsersIdentity.Domain\Ilmi.Modules.UsersIdentity.Domain.csproj", "{D99FD735-8C8D-452D-B2A3-AD0F9CD2033F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Contracts", "src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Contracts\Ilmi.Modules.UsersIdentity.Contracts.csproj", "{81866A6C-31E2-4AA0-9F3F-5E8922343846}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Contracts", "src\Modules\Users\Ilmi.Modules.UsersIdentity.Contracts\Ilmi.Modules.UsersIdentity.Contracts.csproj", "{81866A6C-31E2-4AA0-9F3F-5E8922343846}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Family", "Family", "{53FC3216-F21C-F6E8-2EE0-F0B70A02855D}"
 EndProject
@@ -75,7 +75,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.Platform.Domai
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.Platform.Contracts", "src\Modules\Platform\Ilmi.Modules.Platform.Contracts\Ilmi.Modules.Platform.Contracts.csproj", "{9999DB06-7499-48A8-BB11-BE479629FEA0}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Infrastructure", "src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Infrastructure\Ilmi.Modules.UsersIdentity.Infrastructure.csproj", "{83C54035-B6EA-4D9F-9D9A-4563FC046D4A}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.UsersIdentity.Infrastructure", "src\Modules\Users\Ilmi.Modules.UsersIdentity.Infrastructure\Ilmi.Modules.UsersIdentity.Infrastructure.csproj", "{83C54035-B6EA-4D9F-9D9A-4563FC046D4A}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Ilmi.Modules.Family.Infrastructure", "src\Modules\Family\Ilmi.Modules.Family.Infrastructure\Ilmi.Modules.Family.Infrastructure.csproj", "{D9F71035-633A-4780-A7D1-A7D429434206}"
 EndProject

@@ -83,7 +83,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
 public static class ContextExtensions
 {
-    /// <summary>Adds a Domain user together with its Identity user (they share the AspNetUsers row), exactly as the module stores it.</summary>
+    /// <summary>Adds a Domain user together with its Identity user (they share the users row), exactly as the module stores it.</summary>
     public static void AddAccount(this UsersIdentityDbContext ctx, User user) => ctx.Users.Add(ApplicationUser.From(user));
 }
 

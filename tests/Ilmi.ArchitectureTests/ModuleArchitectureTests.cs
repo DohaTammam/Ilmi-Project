@@ -62,7 +62,7 @@ public class ModuleArchitectureTests
     [Fact]
     public void Modules_AreExactlyTheSixApprovedOnes() =>
         Assert.Equal(
-            new[] { "Cms", "Family", "Notifications", "Platform", "Support", "UsersIdentity" },
+            new[] { "Cms", "Family", "Notifications", "Platform", "Support", "Users" },
             Directory.GetDirectories(Path.Combine(Root, "src", "Modules")).Select(Path.GetFileName).OrderBy(n => n).ToArray());
 
     [Theory]

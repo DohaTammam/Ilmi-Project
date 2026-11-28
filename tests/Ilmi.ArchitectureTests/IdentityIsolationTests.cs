@@ -10,7 +10,7 @@ namespace Ilmi.ArchitectureTests;
 public class IdentityIsolationTests
 {
     private static string ProjectDir(string layer) =>
-        Directory.GetDirectories(Path.Combine(Root, "src", "Modules", "UsersIdentity"), ProjectName("UsersIdentity", layer)).Single();
+        Directory.GetDirectories(Path.Combine(Root, "src", "Modules", "Users"), ProjectName("UsersIdentity", layer)).Single();
 
     private static IEnumerable<string> Packages(string layer) =>
         XDocument.Load(Directory.GetFiles(ProjectDir(layer), "*.csproj").Single())

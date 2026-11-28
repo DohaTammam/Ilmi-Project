@@ -405,7 +405,7 @@ public class PasswordAndSocialFlowTests(SqlServerFixture db)
         await using (var ctx = db.NewContext())
         {
             Assert.Null((await ctx.Users.AsNoTracking().SingleAsync(u => u.Id == userId)).PasswordHash);   // no password at all
-            var login = await ctx.UserLogins.AsNoTracking().SingleAsync(l => l.UserId == userId);           // AspNetUserLogins
+            var login = await ctx.UserLogins.AsNoTracking().SingleAsync(l => l.UserId == userId);           // user_logins
             Assert.Equal(("Google", subject), (login.LoginProvider, login.ProviderKey));
             Assert.Equal(Language.Ar, (await ctx.UserSettings.AsNoTracking().SingleAsync(s => s.UserId == userId)).Language);
         }
