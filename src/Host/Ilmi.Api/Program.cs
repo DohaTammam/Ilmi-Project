@@ -1,4 +1,9 @@
 ﻿using System.Security.Cryptography;
+using Ilmi.Modules.Cms.Infrastructure;
+using Ilmi.Modules.Family.Infrastructure;
+using Ilmi.Modules.Notifications.Infrastructure;
+using Ilmi.Modules.Platform.Infrastructure;
+using Ilmi.Modules.Support.Infrastructure;
 using Ilmi.Modules.UsersIdentity.Application;
 using Ilmi.Modules.UsersIdentity.Infrastructure;
 using Ilmi.Modules.UsersIdentity.Infrastructure.ExternalServices;
@@ -25,6 +30,14 @@ var security = config.GetSection("UsersIdentity:Security").Get<IdentitySecurityO
 builder.Services.AddUsersIdentityApplication(security);
 builder.Services.AddUsersIdentityInfrastructure(connectionString, crypto, security);
 builder.Services.AddUsersIdentityPresentation();
+
+// ---- Other modules' persistence. One database, one schema per module. Each module may use its own connection string
+// (ConnectionStrings:Platform, :Notifications, :Family, :Cms, :Support); without one, the Users & Identity connection is used.
+builder.Services.AddPlatformInfrastructure(config.GetConnectionString("Platform") ?? connectionString);
+builder.Services.AddNotificationsInfrastructure(config.GetConnectionString("Notifications") ?? connectionString);
+builder.Services.AddFamilyInfrastructure(config.GetConnectionString("Family") ?? connectionString);
+builder.Services.AddCmsInfrastructure(config.GetConnectionString("Cms") ?? connectionString);
+builder.Services.AddSupportInfrastructure(config.GetConnectionString("Support") ?? connectionString);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>

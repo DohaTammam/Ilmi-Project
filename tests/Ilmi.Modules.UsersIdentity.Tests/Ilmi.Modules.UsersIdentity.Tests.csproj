@@ -16,10 +16,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Host\Ilmi.Api\Ilmi.Api.csproj" />
-    <ProjectReference Include="..\..\src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Domain\Ilmi.Modules.UsersIdentity.Domain.csproj" />
-    <ProjectReference Include="..\..\src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Application\Ilmi.Modules.UsersIdentity.Application.csproj" />
-    <ProjectReference Include="..\..\src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Infrastructure\Ilmi.Modules.UsersIdentity.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\Modules\UsersIdentity\Ilmi.Modules.UsersIdentity.Contracts\Ilmi.Modules.UsersIdentity.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Users\Ilmi.Modules.UsersIdentity.Domain\Ilmi.Modules.UsersIdentity.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Users\Ilmi.Modules.UsersIdentity.Application\Ilmi.Modules.UsersIdentity.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Users\Ilmi.Modules.UsersIdentity.Infrastructure\Ilmi.Modules.UsersIdentity.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Users\Ilmi.Modules.UsersIdentity.Contracts\Ilmi.Modules.UsersIdentity.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

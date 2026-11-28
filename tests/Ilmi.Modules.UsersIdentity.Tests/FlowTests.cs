@@ -26,9 +26,9 @@ public class RegistrationFlowTests(SqlServerFixture db)
 
         Assert.Equal(16, password.Length);
         await using var ctx = db.NewContext();
-        var user = await ctx.Accounts.Include(u => u.ExternalUser).Include(u => u.Settings).Include(u => u.RuleAssignments).AsNoTracking().SingleAsync(u => u.Id == userId);
-        Assert.Equal(UserKind.External, user.UserKind);
-        Assert.Equal(UserType.Adult, user.UserType);
+        var user = await ctx.Accounts.Include(u => u.ExternalUser).Include(u => u.Settings).Include(u => u.CurrentRule).AsNoTracking().SingleAsync(u => u.Id == userId);
+        Assert.Equal(UserType.External, user.UserType);
+        Assert.Equal(LifeStage.Adult, user.LifeStage);
         Assert.Equal(AccountStatus.Active, user.AccountStatus);
         Assert.True(user.IsActive);
         Assert.Equal(EmailAddress.Normalize(email), user.NormalizedEmail);
@@ -50,7 +50,6 @@ public class RegistrationFlowTests(SqlServerFixture db)
         Assert.True((await app.Send(form)).IsSuccess);
         await using var ctx = db.NewContext();
         var challenge = await ctx.OtpChallenges.AsNoTracking().SingleAsync(c => c.TargetEmail == form.Email);
-        Assert.Equal(OtpChannel.Email, challenge.Channel);
         Assert.Equal(32, challenge.CodeHash.Length);
         Assert.NotEqual(Encoding.UTF8.GetBytes(app.Email.LastOtp!), challenge.CodeHash.Take(4).ToArray());
         Assert.NotNull(challenge.PendingPayload);
@@ -82,8 +81,8 @@ public class RegistrationFlowTests(SqlServerFixture db)
         await using var app = new TestApp(db);
         var (teenId, _, _) = await app.RegisterAsync(app.RegistrationForm(dob: new DateOnly(2012, 6, 1)));   // 14 years old
         await using var ctx = db.NewContext();
-        var teen = await ctx.Accounts.Include(u => u.ExternalUser).Include(u => u.RuleAssignments).AsNoTracking().SingleAsync(u => u.Id == teenId);
-        Assert.Equal(UserType.Teen, teen.UserType);
+        var teen = await ctx.Accounts.Include(u => u.ExternalUser).Include(u => u.CurrentRule).AsNoTracking().SingleAsync(u => u.Id == teenId);
+        Assert.Equal(LifeStage.Teen, teen.LifeStage);
         Assert.Equal([RuleIds.Teen], teen.RuleAssignments.Select(a => a.RuleId).ToArray());
 
         var before = app.Email.OtpCount;
@@ -112,12 +111,11 @@ public class RegistrationFlowTests(SqlServerFixture db)
     }
 
     [Fact]
-    public async Task A_number_used_by_an_Internal_user_cannot_be_used_to_register()
+    public async Task A_number_used_by_another_account_cannot_be_used_to_register()
     {
         await using var app = new TestApp(db);
         var mobile = TestApp.NewMobile();
-        var staff = User.CreateInternal("Omar", "Staff", TestApp.NewEmail(), Language.En, app.Clock.Now.UtcDateTime, "+966", mobile).Value;
-        await using (var ctx = db.NewContext()) { ctx.AddAccount(staff); await ctx.SaveChangesAsync(); }
+        await app.RegisterAsync(app.RegistrationForm(mobile: mobile));
         var result = await app.Send(app.RegistrationForm(mobile: mobile));
         Assert.Equal("registration.mobile_taken", result.Error!.Code);
     }
@@ -206,7 +204,8 @@ public class LoginAndSessionFlowTests(SqlServerFixture db)
         await using var ctx = db.NewContext();
         var stored = await ctx.UserSessions.AsNoTracking().SingleAsync(s => s.Id == session.Value.SessionId);
         Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(session.Value.Token)), stored.RefreshTokenHash);   // only the hash is stored
-        Assert.Null(stored.ExpiresAt);
+        Assert.Equal(stored.IssuedAt.AddSeconds(app.Options.SessionWebTimeoutSeconds), stored.ExpiresAt);   // sliding expiry, default one year
+        Assert.Equal(stored.IssuedAt, stored.LastUsedAt);
         Assert.Equal(1, await ctx.LoginAudits.CountAsync(a => a.UserId == userId && a.Outcome == LoginOutcome.Success && a.LoginMethod == LoginMethod.PasswordOtp));
     }
 
@@ -235,7 +234,7 @@ public class LoginAndSessionFlowTests(SqlServerFixture db)
     }
 
     [Fact]
-    public async Task Session_stays_active_until_logout_with_no_inactivity_timeout()
+    public async Task Session_slides_for_a_year_of_use_and_expires_after_a_year_of_silence()
     {
         await using var app = new TestApp(db);
         var (userId, email, password) = await app.RegisterAsync();
@@ -245,11 +244,15 @@ public class LoginAndSessionFlowTests(SqlServerFixture db)
         var authenticator = scope.ServiceProvider.GetRequiredService<ISessionAuthenticator>();
         Assert.NotNull(await authenticator.AuthenticateAsync(session.Token, default));
 
-        app.Clock.Advance(TimeSpan.FromDays(400));                      // a year of silence
+        app.Clock.Advance(TimeSpan.FromDays(300));                      // 300 days of silence: still inside the one-year window
+        Assert.NotNull(await authenticator.AuthenticateAsync(session.Token, default));   // this use moves the expiry forward
+        app.Clock.Advance(TimeSpan.FromDays(300));                      // 600 days since login, 300 since the last use
         var stillValid = await authenticator.AuthenticateAsync(session.Token, default);
         Assert.NotNull(stillValid);
         Assert.Equal(userId, stillValid!.UserId);
         Assert.Null(await authenticator.AuthenticateAsync("not-a-session-token", default));
+        app.Clock.Advance(TimeSpan.FromDays(400));                      // more than a year without use: expired
+        Assert.Null(await authenticator.AuthenticateAsync(session.Token, default));
     }
 
     [Fact]
@@ -321,8 +324,8 @@ public class LoginAndSessionFlowTests(SqlServerFixture db)
 
         // a dependent waiting for activation (created here directly; the Family module will drive this flow)
         var now = app.Clock.Now.UtcDateTime;
-        var pending = User.CreateExternal(new NewExternalUser("Kid", "One", TestApp.NewEmail(), "+966", TestApp.NewMobile(), new DateOnly(2016, 1, 1), null,
-            false, false, QrCode.Generate(), null, now, Language.En), DateOnly.FromDateTime(now), now, TimeSpan.FromMinutes(10)).Value;
+        var pending = User.CreateExternal(new NewExternalUser("Kid", "One", TestApp.NewEmail(), (short)1, "+966", TestApp.NewMobile(), new DateOnly(2016, 1, 1), null,
+            false, QrCode.Generate(), null, "1.0", now, Language.En), DateOnly.FromDateTime(now), now, TimeSpan.FromMinutes(10)).Value;
         await using (var ctx = db.NewContext()) { ctx.AddAccount(pending); await ctx.SaveChangesAsync(); }
 
         app.Clock.Advance(TimeSpan.FromMinutes(11));
@@ -353,7 +356,7 @@ public class PasswordAndSocialFlowTests(SqlServerFixture db)
         await using var ctx = db.NewContext();
         var registration = await ctx.QuickLoginRegistrations.AsNoTracking().SingleAsync(r => r.DeviceId == device);
         Assert.False(registration.IsEnabled);
-        Assert.Equal(QuickLoginDisabledReason.PasswordChanged, registration.DisabledReason);
+        Assert.Equal(QuickLoginRevokedReason.PasswordChanged, registration.RevokedReason);
         await app.LoginAsync(email, "A-brand-new-password-1");      // the new password works
     }
 
@@ -394,15 +397,15 @@ public class PasswordAndSocialFlowTests(SqlServerFixture db)
         var email = TestApp.NewEmail();
         var subject = $"google-{Guid.NewGuid():N}";
         var token = app.External.Issue(subject, email);
-        var register = await app.Send(new RegisterWithExternalProviderCommand(ExternalProvider.Google, token, "Noor", "Salem", "+966", TestApp.NewMobile(),
-            new DateOnly(1992, 2, 2), Gender.Female, false, false, null, "ar", true, ClientType.Mobile, null));
+        var register = await app.Send(new RegisterWithExternalProviderCommand(ExternalProvider.Google, token, "Noor", "Salem", (short)1, TestApp.NewMobile(),
+            new DateOnly(1992, 2, 2), Gender.Female, false, null, "ar", true, ClientType.Mobile, null));
         Assert.True(register.IsSuccess, register.Error?.Message);
         var userId = register.Value.UserId;
 
         await using (var ctx = db.NewContext())
         {
             Assert.Null((await ctx.Users.AsNoTracking().SingleAsync(u => u.Id == userId)).PasswordHash);   // no password at all
-            var login = await ctx.UserLogins.AsNoTracking().SingleAsync(l => l.UserId == userId);           // AspNetUserLogins
+            var login = await ctx.UserLogins.AsNoTracking().SingleAsync(l => l.UserId == userId);           // user_logins
             Assert.Equal(("Google", subject), (login.LoginProvider, login.ProviderKey));
             Assert.Equal(Language.Ar, (await ctx.UserSettings.AsNoTracking().SingleAsync(s => s.UserId == userId)).Language);
         }
@@ -424,8 +427,8 @@ public class PasswordAndSocialFlowTests(SqlServerFixture db)
     {
         await using var app = new TestApp(db);
         var subject = $"apple-{Guid.NewGuid():N}";
-        RegisterWithExternalProviderCommand Form(string token, string? mobile = null) => new(ExternalProvider.Apple, token, "A", "B", "+966", mobile ?? TestApp.NewMobile(),
-            new DateOnly(1990, 1, 1), null, false, false, null, "en", true, ClientType.Web, null);
+        RegisterWithExternalProviderCommand Form(string token, string? mobile = null) => new(ExternalProvider.Apple, token, "A", "B", (short)1, mobile ?? TestApp.NewMobile(),
+            new DateOnly(1990, 1, 1), null, false, null, "en", true, ClientType.Web, null);
 
         Assert.Equal("auth.external_email_unverified", (await app.Send(Form(app.External.Issue(subject, TestApp.NewEmail(), verified: false)))).Error!.Code);
         Assert.Equal("auth.external_token_invalid", (await app.Send(Form("forged-token"))).Error!.Code);
@@ -548,8 +551,8 @@ public class QuickLoginFlowTests(SqlServerFixture db)
         Assert.Equal(userB, Assert.Single(rows, r => r.IsEnabled).UserId);            // exactly one enabled user per device
         var previous = Assert.Single(rows, r => !r.IsEnabled);
         Assert.Equal(userA, previous.UserId);
-        Assert.Equal(QuickLoginDisabledReason.OtherUserEnabled, previous.DisabledReason);
-        Assert.NotNull(previous.DisabledAt);
+        Assert.Equal(QuickLoginRevokedReason.ReplacedByOtherUser, previous.RevokedReason);
+        Assert.NotNull(previous.RevokedAt);
 
         // the signed challenge now belongs to user B
         var challenge = (await app.Send(new RequestQuickLoginChallengeCommand(device))).Value;
@@ -572,7 +575,7 @@ public class QuickLoginFlowTests(SqlServerFixture db)
         await using var ctx = db.NewContext();
         var registration = await ctx.QuickLoginRegistrations.AsNoTracking().SingleAsync(r => r.DeviceId == device);
         Assert.False(registration.IsEnabled);
-        Assert.Equal(QuickLoginDisabledReason.OtherUserLoggedIn, registration.DisabledReason);
+        Assert.Equal(QuickLoginRevokedReason.ReplacedByOtherUser, registration.RevokedReason);
     }
 
     [Fact]
@@ -603,15 +606,15 @@ public class QuickLoginFlowTests(SqlServerFixture db)
 public class UserDataAndContractsTests(SqlServerFixture db)
 {
     [Fact]
-    public async Task Settings_hold_language_and_email_preference_only()
+    public async Task Settings_hold_language_and_email_consents_only()
     {
         await using var app = new TestApp(db);
         var (userId, _, _) = await app.RegisterAsync();
         app.Current.UserId = userId;
         Assert.Equal("en", (await app.Ask(new GetMySettingsQuery())).Value.Language);
-        var updated = await app.Send(new UpdateMySettingsCommand("ar", false));
-        Assert.Equal(("ar", false), (updated.Value.Language, updated.Value.EmailNotificationsEnabled));
-        Assert.Equal("validation.failed", (await app.Send(new UpdateMySettingsCommand("fr", true))).Error!.Code);
+        var updated = await app.Send(new UpdateMySettingsCommand("ar", true, false));
+        Assert.Equal(("ar", true, false), (updated.Value.Language, updated.Value.MarketingEmailsOptIn, updated.Value.NewsletterOptIn));
+        Assert.Equal("validation.failed", (await app.Send(new UpdateMySettingsCommand("fr", true, true))).Error!.Code);
         Assert.DoesNotContain(typeof(Ilmi.Modules.UsersIdentity.Application.Dtos.UserSettingsDto).GetProperties(), p => p.Name.Contains("Accessib"));
     }
 
@@ -621,17 +624,17 @@ public class UserDataAndContractsTests(SqlServerFixture db)
         await using var app = new TestApp(db);
         var (userId, _, _) = await app.RegisterAsync();
         app.Current.UserId = userId;
-        Assert.Equal("profile.unknown_avatar", (await app.Send(new UpdateMyProfileCommand("A", "B", null, 77, false, false))).Error!.Code);
-        var profile = await app.Send(new UpdateMyProfileCommand("Lina", "Omar", Gender.Female, null, true, true));
-        Assert.Equal(("Lina", "Omar", "Adult"), (profile.Value.FirstName, profile.Value.LastName, profile.Value.UserType));
-        Assert.Equal(["ADULT"], profile.Value.Rules.Select(r => r.Code).ToArray());
+        Assert.Equal("profile.unknown_avatar", (await app.Send(new UpdateMyProfileCommand("A", "B", null, 77))).Error!.Code);
+        var profile = await app.Send(new UpdateMyProfileCommand("Lina", "Omar", Gender.Female, null));
+        Assert.Equal(("Lina", "Omar", "Adult"), (profile.Value.FirstName, profile.Value.LastName, profile.Value.LifeStage));
+        Assert.Equal(["Adult"], profile.Value.Rules.Select(r => r.Code).ToArray());
 
         var staff = User.CreateInternal("Omar", "Staff", TestApp.NewEmail(), Language.En, app.Clock.Now.UtcDateTime).Value;
         await using (var ctx = db.NewContext()) { ctx.AddAccount(staff); await ctx.SaveChangesAsync(); }
         app.Current.UserId = staff.Id;
-        Assert.Equal("user.external_only", (await app.Send(new UpdateMyProfileCommand("Omar", "Staff", Gender.Male, null, false, false))).Error!.Code);
-        var renamed = await app.Send(new UpdateMyProfileCommand("Omar", "Renamed", null, null, false, false));
-        Assert.Equal(("Internal", null), (renamed.Value.UserKind, renamed.Value.UserType));
+        Assert.Equal("user.external_only", (await app.Send(new UpdateMyProfileCommand("Omar", "Staff", Gender.Male, null))).Error!.Code);
+        var renamed = await app.Send(new UpdateMyProfileCommand("Omar", "Renamed", null, null));
+        Assert.Equal(("Internal", null), (renamed.Value.UserType, renamed.Value.LifeStage));
         Assert.Equal("user.external_only", (await app.Send(new ReplaceMyAccessibilityNeedsCommand([1]))).Error!.Code);
     }
 
@@ -664,12 +667,12 @@ public class UserDataAndContractsTests(SqlServerFixture db)
         Assert.Equal(RuleTransitionOutcome.NoChange, await rules.MarkAsParentAsync(userId, linkId, null));
         app.Current.UserId = userId;
         var profile = (await app.Ask(new GetMyProfileQuery())).Value;
-        Assert.Equal("Adult", profile.UserType);                                  // the age classification did not change
-        Assert.Equal(["PARENT"], profile.Rules.Select(r => r.Code).ToArray());
+        Assert.Equal("Adult", profile.LifeStage);                                  // the age classification did not change
+        Assert.Equal(["Parent"], profile.Rules.Select(r => r.Code).ToArray());
 
         Assert.Equal(RuleTransitionOutcome.Changed, await rules.RevertParentToAdultAsync(userId, linkId, null));
         Assert.Equal(RuleTransitionOutcome.NoChange, await rules.RevertParentToAdultAsync(userId, linkId, null));
-        Assert.Equal(["ADULT"], (await app.Ask(new GetMyRulesQuery())).Value.Select(r => r.Code).ToArray());
+        Assert.Equal(["Adult"], (await app.Ask(new GetMyRulesQuery())).Value.Select(r => r.Code).ToArray());
 
         await using var ctx = db.NewContext();
         var history = await ctx.UserRuleHistory.AsNoTracking().Where(h => h.UserId == userId).OrderBy(h => h.Id).ToListAsync();
@@ -697,9 +700,9 @@ public class UserDataAndContractsTests(SqlServerFixture db)
         await using var scope = app.Root.CreateAsyncScope();
         var directory = scope.ServiceProvider.GetRequiredService<IUserDirectory>();
         var summary = await directory.FindAsync(userId);
-        Assert.Equal(("External", "Adult", "Active", true), (summary!.UserKind, summary.UserType, summary.AccountStatus, summary.IsActive));
+        Assert.Equal(("External", "Adult", "Active", true), (summary!.UserType, summary.LifeStage, summary.AccountStatus, summary.IsActive));
         Assert.Equal(email, summary.Email);
-        Assert.Equal(["ADULT"], summary.RuleCodes.ToArray());
+        Assert.Equal(["Adult"], summary.RuleCodes.ToArray());
         Assert.True(await directory.ExistsAsync(userId));
         Assert.Null(await directory.FindAsync(Guid.NewGuid()));
     }

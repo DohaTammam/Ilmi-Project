@@ -22,4 +22,4 @@ Not owned here, on purpose:
 | `Ilmi.Modules.Platform.Infrastructure` | `PlatformDbContext`, configurations, migrations (schema `platform`), external adapters | own Application |
 | `Ilmi.Modules.Platform.Presentation` | Controllers, requests/responses | own Application, own Contracts |
 
-Status: structure only, no implementation.
+Status: database layer implemented (entities, EF Core configurations, initial migration `InitialPlatform`, DI extension `AddPlatformInfrastructure`). No use cases, repositories or API yet. The 63-country seed (SRS DDL03) is pending: the SRS list is not in the repository.
