@@ -12,8 +12,8 @@ namespace Ilmi.Modules.UsersIdentity.Application.Commands.Identity;
 
 // ============================================================ registration form -> email OTP (UC002)
 public sealed record RequestRegistrationCommand(
-    string FirstName, string LastName, string Email, string MobileCountryCode, string MobileNationalNumber,
-    DateOnly DateOfBirth, Gender? Gender, bool ReceiveNewsletter, bool NotifyIlmiSpecialNeeds,
+    string FirstName, string LastName, string Email, short MobileCountryId, string MobileNationalNumber,
+    DateOnly DateOfBirth, Gender? Gender, bool NewsletterOptIn,
     List<short>? DisabilityTypeIds, string Language, bool AcceptedTerms) : ICommand<OtpRequestedDto>;
 
 public sealed class RequestRegistrationValidator : AbstractValidator<RequestRegistrationCommand>
@@ -23,7 +23,7 @@ public sealed class RequestRegistrationValidator : AbstractValidator<RequestRegi
         RuleFor(x => x.FirstName).NotEmpty().MaximumLength(250);
         RuleFor(x => x.LastName).NotEmpty().MaximumLength(250);
         RuleFor(x => x.Email).Must(EmailAddress.IsValid).WithMessage("A valid email address is required.");
-        RuleFor(x => x.MobileCountryCode).Matches(@"^\+\d{1,4}$").WithMessage("The mobile country code must look like +966.");
+        RuleFor(x => x.MobileCountryId).GreaterThan((short)0).WithMessage("The mobile country is required.");
         RuleFor(x => x.MobileNationalNumber).Matches(@"^\d{4,15}$").WithMessage("The mobile number must be 4 to 15 digits.");
         RuleFor(x => x.DateOfBirth).NotEqual(default(DateOnly)).WithMessage("The date of birth is required.");
         RuleFor(x => x.Gender).IsInEnum().When(x => x.Gender.HasValue);
@@ -40,8 +40,10 @@ public sealed class RequestRegistrationHandler(
     {
         if (await validator.CheckAsync(c, ct) is { } invalid) return invalid;
         Mapping.TryParseLanguage(c.Language, out var language);
-        var data = new RegistrationData(c.FirstName.Trim(), c.LastName.Trim(), c.Email.Trim(), c.MobileCountryCode, c.MobileNationalNumber,
-            c.DateOfBirth, c.Gender, c.ReceiveNewsletter, c.NotifyIlmiSpecialNeeds, (c.DisabilityTypeIds ?? []).Distinct().ToList(),
+        var country = await checks.ResolveCountryAsync(c.MobileCountryId, c.MobileNationalNumber, ct);
+        if (country.IsFailure) return country.Error!;
+        var data = new RegistrationData(c.FirstName.Trim(), c.LastName.Trim(), c.Email.Trim(), c.MobileCountryId, country.Value.CallingCode, c.MobileNationalNumber,
+            c.DateOfBirth, c.Gender, c.NewsletterOptIn, (c.DisabilityTypeIds ?? []).Distinct().ToList(),
             language, clock.GetUtcNow().UtcDateTime);
         if (await checks.CheckAsync(data, ct) is { } rejected) return rejected;
 
@@ -99,8 +101,8 @@ public sealed class VerifyRegistrationHandler(
 
 // ============================================================ Google / Apple registration (UC002 alternative flows): no password, no OTP
 public sealed record RegisterWithExternalProviderCommand(
-    ExternalProvider Provider, string IdToken, string FirstName, string LastName, string MobileCountryCode, string MobileNationalNumber,
-    DateOnly DateOfBirth, Gender? Gender, bool ReceiveNewsletter, bool NotifyIlmiSpecialNeeds, List<short>? DisabilityTypeIds,
+    ExternalProvider Provider, string IdToken, string FirstName, string LastName, short MobileCountryId, string MobileNationalNumber,
+    DateOnly DateOfBirth, Gender? Gender, bool NewsletterOptIn, List<short>? DisabilityTypeIds,
     string Language, bool AcceptedTerms, ClientType ClientType, string? DeviceId) : ICommand<SessionDto>;
 
 public sealed class RegisterWithExternalProviderValidator : AbstractValidator<RegisterWithExternalProviderCommand>
@@ -111,7 +113,7 @@ public sealed class RegisterWithExternalProviderValidator : AbstractValidator<Re
         RuleFor(x => x.IdToken).NotEmpty();
         RuleFor(x => x.FirstName).NotEmpty().MaximumLength(250);
         RuleFor(x => x.LastName).NotEmpty().MaximumLength(250);
-        RuleFor(x => x.MobileCountryCode).Matches(@"^\+\d{1,4}$");
+        RuleFor(x => x.MobileCountryId).GreaterThan((short)0).WithMessage("The mobile country is required.");
         RuleFor(x => x.MobileNationalNumber).Matches(@"^\d{4,15}$");
         RuleFor(x => x.DateOfBirth).NotEqual(default(DateOnly));
         RuleFor(x => x.Language).Must(l => Mapping.TryParseLanguage(l, out _));
@@ -128,6 +130,10 @@ public sealed class RegisterWithExternalProviderHandler(
 {
     private sealed class Rollback(Error error) : Exception { public Error Error { get; } = error; }
 
+    /// <summary>Apple hides the real address behind a relay address; it must never be matched to an existing account by email.</summary>
+    internal static bool IsPrivateRelay(ExternalProvider provider, string email) =>
+        provider == ExternalProvider.Apple && email.EndsWith("@privaterelay.appleid.com", StringComparison.OrdinalIgnoreCase);
+
     public async Task<Result<SessionDto>> HandleAsync(RegisterWithExternalProviderCommand c, CancellationToken ct)
     {
         if (await validator.CheckAsync(c, ct) is { } invalid) return invalid;
@@ -138,8 +144,10 @@ public sealed class RegisterWithExternalProviderHandler(
 
         Mapping.TryParseLanguage(c.Language, out var language);
         var now = clock.GetUtcNow().UtcDateTime;
-        var data = new RegistrationData(c.FirstName.Trim(), c.LastName.Trim(), identity.Email.Trim(), c.MobileCountryCode, c.MobileNationalNumber,
-            c.DateOfBirth, c.Gender, c.ReceiveNewsletter, c.NotifyIlmiSpecialNeeds, (c.DisabilityTypeIds ?? []).Distinct().ToList(), language, now);
+        var country = await checks.ResolveCountryAsync(c.MobileCountryId, c.MobileNationalNumber, ct);
+        if (country.IsFailure) return country.Error!;
+        var data = new RegistrationData(c.FirstName.Trim(), c.LastName.Trim(), identity.Email.Trim(), c.MobileCountryId, country.Value.CallingCode, c.MobileNationalNumber,
+            c.DateOfBirth, c.Gender, c.NewsletterOptIn, (c.DisabilityTypeIds ?? []).Distinct().ToList(), language, now);
         // An email that already belongs to another account is rejected: linking a social login to an existing account is an open question.
         if (await checks.CheckAsync(data, ct) is { } rejected) return rejected;
 
@@ -155,10 +163,10 @@ public sealed class RegisterWithExternalProviderHandler(
             {
                 var made = await accounts.CreateAsync(user, null, token);
                 if (made.IsFailure) throw new Rollback(made.Error!);
-                var linked = await accounts.AddExternalLoginAsync(user, c.Provider, identity.Subject, token);
+                var linked = await accounts.AddExternalLoginAsync(user, c.Provider, identity.Subject, identity.Email, IsPrivateRelay(c.Provider, identity.Email), token);
                 if (linked.IsFailure) throw new Rollback(linked.Error!);
                 session = sessions.Create(user.Id, c.ClientType, c.DeviceId);
-                audit.Add(LoginAudit.Record(user.Id, c.Provider == ExternalProvider.Google ? LoginMethod.Google : LoginMethod.Apple, LoginOutcome.Success, c.DeviceId, now));
+                audit.Add(LoginAudit.Record(user.Id, c.Provider == ExternalProvider.Google ? LoginMethod.Google : LoginMethod.Apple, LoginOutcome.Success, c.ClientType, c.DeviceId, now, identity.Email));
                 if (c.DeviceId is not null) await quickLogin.DisableOtherUsersOnDeviceAsync(c.DeviceId, user.Id, token);
                 await uow.SaveChangesAsync(token);
             }, ct);

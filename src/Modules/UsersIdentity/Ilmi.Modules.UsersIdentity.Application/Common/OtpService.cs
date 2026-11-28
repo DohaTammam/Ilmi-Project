@@ -27,7 +27,7 @@ public sealed class OtpService(
         byte[]? encryptedPayload, CancellationToken ct)
     {
         var normalized = EmailAddress.Normalize(emailAddress);
-        var lockout = await otps.GetLockoutAsync(purpose, ScopeKey(purpose, normalized), ct);
+        var lockout = await otps.GetLockoutAsync(VerificationScope.OtpEmail, ScopeKey(normalized), ct);
         if (lockout?.IsLocked(Now) == true) return IdentityErrors.OtpLocked;
 
         var code = codes.GenerateCode();
@@ -43,8 +43,8 @@ public sealed class OtpService(
     {
         var now = Now;
         var normalized = EmailAddress.Normalize(emailAddress);
-        var scope = ScopeKey(purpose, normalized);
-        var lockout = await otps.GetLockoutAsync(purpose, scope, ct);
+        var scope = ScopeKey(normalized);
+        var lockout = await otps.GetLockoutAsync(VerificationScope.OtpEmail, scope, ct);
         if (lockout?.IsLocked(now) == true) return IdentityErrors.OtpLocked;
 
         var challenge = await otps.GetLatestAsync(purpose, emailAddress.Trim(), ct);
@@ -54,7 +54,7 @@ public sealed class OtpService(
         if (!CryptographicOperations.FixedTimeEquals(supplied, challenge.CodeHash))
         {
             challenge.RegisterFailedAttempt();
-            if (lockout is null) { lockout = VerificationLockout.Create(purpose, scope); otps.Add(lockout); }
+            if (lockout is null) { lockout = VerificationLockout.Create(VerificationScope.OtpEmail, scope, now); otps.Add(lockout); }
             var locked = lockout.RegisterFailure(now, options.OtpMaxAttempts, TimeSpan.FromMinutes(options.OtpLockMinutes));
             if (locked) challenge.Consume(now);   // a locked-out challenge can never verify
             await uow.SaveChangesAsync(ct);
@@ -63,7 +63,7 @@ public sealed class OtpService(
 
         var result = new VerifiedOtp(challenge.UserId, challenge.InitiatedByUserId, challenge.PendingPayload);
         challenge.Consume(now);
-        lockout?.Reset();
+        lockout?.Reset(now);
         await uow.SaveChangesAsync(ct);
         return result;
     }
@@ -72,7 +72,7 @@ public sealed class OtpService(
     {
         var now = Now;
         var normalized = EmailAddress.Normalize(emailAddress);
-        var lockout = await otps.GetLockoutAsync(purpose, ScopeKey(purpose, normalized), ct);
+        var lockout = await otps.GetLockoutAsync(VerificationScope.OtpEmail, ScopeKey(normalized), ct);
         if (lockout?.IsLocked(now) == true) return IdentityErrors.OtpLocked;
 
         var challenge = await otps.GetLatestAsync(purpose, emailAddress.Trim(), ct);
@@ -86,7 +86,7 @@ public sealed class OtpService(
         return new IssuedOtp(challenge.ExpiresAt, options.OtpMaxResends - challenge.ResendCount);
     }
 
-    /// <summary>Scope of a lockout: a hash of purpose and email, so no address is stored in the lockout table.</summary>
-    internal static string ScopeKey(OtpPurpose purpose, string normalizedEmail) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{purpose}:{normalizedEmail}")));
+    /// <summary>All OTP purposes share ONE counter per email (C2): the key is the hex SHA-256 of the normalised email, so no address is stored in the lockout table.</summary>
+    internal static string ScopeKey(string normalizedEmail) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedEmail)));
 }

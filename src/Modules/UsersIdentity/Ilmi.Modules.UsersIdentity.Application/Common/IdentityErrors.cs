@@ -15,6 +15,8 @@ public static class IdentityErrors
     public static readonly Error OtpNothingToResend = Error.NotFound("otp.nothing_to_resend", "There is no verification to resend.");
     public static readonly Error EmailTaken = Error.Conflict("registration.email_taken", "This email address is already registered.");
     public static readonly Error MobileTaken = Error.Conflict("registration.mobile_taken", "This mobile number is already in use.");
+    public static readonly Error UnknownCountry = Error.Validation("registration.unknown_country", "The country is unknown or not available.");
+    public static readonly Error MobileLengthInvalid = Error.Validation("registration.mobile_length_invalid", "The mobile number length is not valid for the selected country.");
     public static readonly Error UnderMinimumAge = Error.Validation("registration.under_minimum_age", "You must be at least 13 years old to register.");
     public static readonly Error UnknownDisabilityType = Error.Validation("registration.unknown_disability_type", "An unknown disability type was supplied.");
     public static readonly Error UnknownAvatar = Error.Validation("profile.unknown_avatar", "The avatar does not exist.");

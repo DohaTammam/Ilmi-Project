@@ -14,7 +14,7 @@ public sealed class UserDirectoryService(IUserRepository users) : IUserDirectory
         var user = await users.GetByIdAsync(userId, UserIncludes.Rules, ct);
         if (user is null) return null;
         var rules = (await users.GetRulesAsync(ct)).Where(r => user.HasRule(r.Id)).Select(r => r.Code).ToList();
-        return new UserSummaryDto(user.Id, user.UserKind.ToString(), user.UserType?.ToString(), user.AccountStatus.ToString(),
+        return new UserSummaryDto(user.Id, user.UserType.ToString(), user.LifeStage?.ToString(), user.AccountStatus.ToString(),
             user.IsActive, user.FirstName, user.LastName, user.Email!, rules);
     }
 
@@ -23,7 +23,7 @@ public sealed class UserDirectoryService(IUserRepository users) : IUserDirectory
 }
 
 /// <summary>
-/// Adult -> Parent and Parent -> Adult, driven by the Family module. Only the Rule changes: UserType stays Adult.
+/// Adult -> Parent and Parent -> Adult, driven by the Family module. Only the Rule changes: LifeStage stays Adult.
 /// Every change is recorded in the append-only Rule history.
 /// </summary>
 public sealed class UserRuleService(IUserRepository users, IUnitOfWork uow, TimeProvider clock) : IUserRuleService
@@ -39,7 +39,7 @@ public sealed class UserRuleService(IUserRepository users, IUnitOfWork uow, Time
     {
         var user = await users.GetByIdAsync(userId, UserIncludes.Rules, ct);
         if (user is null) return RuleTransitionOutcome.UserNotFound;
-        if (!user.IsExternal || user.UserType != UserType.Adult) return RuleTransitionOutcome.NotAllowed;
+        if (!user.IsExternal || user.LifeStage != LifeStage.Adult) return RuleTransitionOutcome.NotAllowed;
         if (user.HasRule(to)) return RuleTransitionOutcome.NoChange;
         if (!user.HasRule(from)) return RuleTransitionOutcome.NotAllowed;
 
@@ -56,19 +56,20 @@ public sealed class UserRuleService(IUserRepository users, IUnitOfWork uow, Time
 /// </summary>
 public sealed class AddDependentLockoutService(IOtpRepository otps, IUnitOfWork uow, TimeProvider clock, IdentitySecurityOptions options) : IAddDependentLockout
 {
-    private const OtpPurpose Purpose = OtpPurpose.DependentVerification;
-    private static string Scope(Guid parentUserId) => parentUserId.ToString("N");
+    private const VerificationScope Scope = VerificationScope.AddDependent;
+    /// <summary>Hex SHA-256 of the Parent's user id (64 characters).</summary>
+    private static string Key(Guid parentUserId) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(parentUserId.ToByteArray()));
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<LockoutStatusDto> GetStatusAsync(Guid parentUserId, CancellationToken ct = default) =>
-        ToDto(await otps.GetLockoutAsync(Purpose, Scope(parentUserId), ct));
+        ToDto(await otps.GetLockoutAsync(Scope, Key(parentUserId), ct));
 
     public async Task<LockoutStatusDto> RegisterFailedAttemptAsync(Guid parentUserId, CancellationToken ct = default)
     {
-        var lockout = await otps.GetLockoutAsync(Purpose, Scope(parentUserId), ct);
+        var lockout = await otps.GetLockoutAsync(Scope, Key(parentUserId), ct);
         if (lockout is null)
         {
-            lockout = Domain.Entities.VerificationLockout.Create(Purpose, Scope(parentUserId));
+            lockout = Domain.Entities.VerificationLockout.Create(Scope, Key(parentUserId), Now);
             otps.Add(lockout);
         }
         lockout.RegisterFailure(Now, options.AddDependentMaxFailedAttempts, TimeSpan.FromMinutes(options.AddDependentLockMinutes));
@@ -78,9 +79,9 @@ public sealed class AddDependentLockoutService(IOtpRepository otps, IUnitOfWork 
 
     public async Task ResetAsync(Guid parentUserId, CancellationToken ct = default)
     {
-        var lockout = await otps.GetLockoutAsync(Purpose, Scope(parentUserId), ct);
+        var lockout = await otps.GetLockoutAsync(Scope, Key(parentUserId), ct);
         if (lockout is null) return;
-        lockout.Reset();
+        lockout.Reset(Now);
         await uow.SaveChangesAsync(ct);
     }
 

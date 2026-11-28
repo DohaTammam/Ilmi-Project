@@ -1,10 +1,10 @@
 namespace Ilmi.Modules.UsersIdentity.Domain.Enums;
 
 /// <summary>How the account was created. Not an age classification and not a Rule.</summary>
-public enum UserKind { External, Internal }
+public enum UserType { External, Internal }
 
 /// <summary>Age classification of External users: Child 6-12, Teen 13-16, Adult 17+. Never changed by a Rule.</summary>
-public enum UserType { Child, Teen, Adult }
+public enum LifeStage { Child, Teen, Adult }
 
 public enum Gender { Male, Female }
 
@@ -13,22 +13,22 @@ public enum AccountStatus { Active, PendingActivation, Deactivated }
 
 public enum ExternalProvider { Google, Apple }
 
-public enum OtpPurpose { Registration, Login, PasswordReset, DependentVerification, EmailChange }
+public enum OtpPurpose { Registration, Login, PasswordReset, DependentCreation, EmailChange }
 
-/// <summary>Email is the only OTP channel.</summary>
-public enum OtpChannel { Email }
+/// <summary>What a verification lockout limits. All OTP purposes share ONE OtpEmail counter per email address.</summary>
+public enum VerificationScope { OtpEmail, AddDependent }
 
 public enum ClientType { Web, Mobile }
 
 public enum LoginMethod { PasswordOtp, Google, Apple, QuickLogin }
 
-public enum LoginOutcome { Success, InvalidCredentials, InvalidOtp, AccountLocked, AccountInactive }
+public enum LoginOutcome { Success, InvalidCredentials, InvalidOtp, Locked, Inactive, SocialEmailExists }
 
-public enum SessionRevokedReason { UserLogout, SystemRevoked }
+public enum SessionRevokedReason { UserLogout, PasswordChanged, SystemRevoked }
 
 public enum DevicePlatform { iOS, Android }
 
-public enum QuickLoginDisabledReason { UserDisabled, PasswordChanged, OtherUserEnabled, OtherUserLoggedIn, AccountDeactivated }
+public enum QuickLoginRevokedReason { UserDisabled, PasswordChanged, ReplacedByOtherUser, SystemRevoked }
 
 public enum RuleChangeReason { Registered, DependentAdded, LastDependentUnlinked, AgeTransition, OfficerAssigned, OfficerRemoved }
 

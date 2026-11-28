@@ -57,8 +57,8 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("name_en");
 
-                    b.Property<byte>("SortOrder")
-                        .HasColumnType("tinyint")
+                    b.Property<short>("SortOrder")
+                        .HasColumnType("smallint")
                         .HasColumnName("sort_order");
 
                     b.HasKey("Id");
@@ -99,8 +99,8 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("name_en");
 
-                    b.Property<byte>("SortOrder")
-                        .HasColumnType("tinyint")
+                    b.Property<short>("SortOrder")
+                        .HasColumnType("smallint")
                         .HasColumnName("sort_order");
 
                     b.HasKey("Id");
@@ -115,38 +115,38 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = (short)1,
-                            Code = "UNABLE_TO_WALK",
+                            Code = "UnableToWalk",
                             IsActive = true,
                             NameAr = "عدم القدرة على المشي",
                             NameEn = "Unable to Walk",
-                            SortOrder = (byte)1
+                            SortOrder = (short)1
                         },
                         new
                         {
                             Id = (short)2,
-                            Code = "UNABLE_TO_WALK_LONG_DISTANCES",
+                            Code = "UnableToWalkLongDistances",
                             IsActive = true,
                             NameAr = "عدم القدرة على المشي لمسافات طويلة",
                             NameEn = "Unable to Walk Long Distances",
-                            SortOrder = (byte)2
+                            SortOrder = (short)2
                         },
                         new
                         {
                             Id = (short)3,
-                            Code = "VISUAL_IMPAIRMENT_BLINDNESS",
+                            Code = "VisualImpairmentBlindness",
                             IsActive = true,
                             NameAr = "ضعف البصر / العمى",
                             NameEn = "Visual Impairment / Blindness",
-                            SortOrder = (byte)3
+                            SortOrder = (short)3
                         },
                         new
                         {
                             Id = (short)4,
-                            Code = "HEARING_LOSS_DEAFNESS",
+                            Code = "HearingLossDeafness",
                             IsActive = true,
                             NameAr = "فقد حاسة السمع",
                             NameEn = "Hearing Loss / Deafness",
-                            SortOrder = (byte)4
+                            SortOrder = (short)4
                         });
                 });
 
@@ -160,6 +160,12 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("avatar_id");
 
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
                     b.Property<DateOnly>("DateOfBirth")
                         .HasColumnType("date")
                         .HasColumnName("date_of_birth");
@@ -170,19 +176,36 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("varchar(6)")
                         .HasColumnName("gender");
 
-                    b.Property<bool>("NotifyIlmiSpecialNeeds")
-                        .HasColumnType("bit")
-                        .HasColumnName("notify_ilmi_special_needs");
+                    b.Property<string>("LifeStage")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(5)")
+                        .HasColumnName("life_stage");
+
+                    b.Property<short>("MobileCountryId")
+                        .HasColumnType("smallint")
+                        .HasColumnName("mobile_country_id");
+
+                    b.Property<string>("MobileE164")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)")
+                        .HasColumnName("mobile_e164");
+
+                    b.Property<string>("MobileNationalNumber")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(15)")
+                        .HasColumnName("mobile_national_number");
 
                     b.Property<string>("QrCode")
                         .IsRequired()
                         .HasColumnType("char(10)")
                         .HasColumnName("qr_code")
-                        .UseCollation("Latin1_General_BIN");
-
-                    b.Property<bool>("ReceiveNewsletter")
-                        .HasColumnType("bit")
-                        .HasColumnName("receive_newsletter");
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -195,31 +218,48 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("terms_accepted_at");
 
-                    b.Property<string>("UserKind")
+                    b.Property<Guid>("TermsAcceptedByUserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("terms_accepted_by_user_id");
+
+                    b.Property<string>("TermsVersion")
                         .IsRequired()
-                        .HasMaxLength(8)
+                        .HasMaxLength(20)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(8)")
-                        .HasColumnName("user_kind");
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("terms_version");
+
+                    b.Property<DateTime>("UpdatedOn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.HasKey("UserId");
 
-                    b.HasIndex("AvatarId");
+                    b.HasIndex("AvatarId")
+                        .HasDatabaseName("ix_external_user_profiles_avatar_id");
+
+                    b.HasIndex("MobileE164")
+                        .IsUnique()
+                        .HasDatabaseName("ux_external_user_profiles_mobile_e164");
 
                     b.HasIndex("QrCode")
                         .IsUnique()
-                        .HasDatabaseName("ux_external_users_qr_code");
+                        .HasDatabaseName("ux_external_user_profiles_qr_code");
 
-                    b.HasIndex("UserId", "UserKind")
-                        .IsUnique();
+                    b.HasIndex("TermsAcceptedByUserId")
+                        .HasDatabaseName("ix_external_user_profiles_terms_accepted_by");
 
-                    b.ToTable("external_users", "users", t =>
+                    b.ToTable("external_user_profiles", "users", t =>
                         {
-                            t.HasCheckConstraint("ck_external_users_gender", "[gender] IS NULL OR [gender] IN ('Male','Female')");
+                            t.HasCheckConstraint("ck_external_user_profiles_gender", "[gender] IS NULL OR [gender] IN ('Male','Female')");
 
-                            t.HasCheckConstraint("ck_external_users_qr_code", "LEN([qr_code]) = 10 AND [qr_code] NOT LIKE '%[^0-9A-Z]%' COLLATE Latin1_General_BIN");
+                            t.HasCheckConstraint("ck_external_user_profiles_life_stage", "[life_stage] IN ('Child','Teen','Adult')");
 
-                            t.HasCheckConstraint("ck_external_users_user_kind", "[user_kind] = 'External'");
+                            t.HasCheckConstraint("ck_external_user_profiles_mobile_digits", "[mobile_national_number] NOT LIKE '%[^0-9]%'");
+
+                            t.HasCheckConstraint("ck_external_user_profiles_qr_code", "LEN([qr_code]) = 10 AND [qr_code] NOT LIKE '%[^0-9A-Z]%'");
                         });
                 });
 
@@ -229,33 +269,39 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("user_id");
 
+                    b.Property<short?>("AvatarId")
+                        .HasColumnType("smallint")
+                        .HasColumnName("avatar_id");
+
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date")
                         .HasColumnName("date_of_birth");
 
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion")
-                        .HasColumnName("row_version");
-
-                    b.Property<string>("UserKind")
-                        .IsRequired()
-                        .HasMaxLength(8)
+                    b.Property<string>("MobilePhone")
+                        .HasMaxLength(16)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(8)")
-                        .HasColumnName("user_kind");
+                        .HasColumnType("varchar(16)")
+                        .HasColumnName("mobile_phone");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<DateTime>("UpdatedOn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.HasKey("UserId");
 
-                    b.HasIndex("UserId", "UserKind")
-                        .IsUnique();
+                    b.HasIndex("AvatarId")
+                        .HasDatabaseName("ix_internal_users_avatar_id");
 
-                    b.ToTable("internal_users", "users", t =>
-                        {
-                            t.HasCheckConstraint("ck_internal_users_user_kind", "[user_kind] = 'Internal'");
-                        });
+                    b.HasIndex("UpdatedBy")
+                        .HasDatabaseName("ix_internal_users_updated_by_user_id");
+
+                    b.ToTable("internal_users", "users");
                 });
 
             modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Domain.Entities.LoginAudit", b =>
@@ -267,11 +313,29 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("ClientType")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(6)")
+                        .HasColumnName("client_type");
+
                     b.Property<string>("DeviceId")
                         .HasMaxLength(100)
                         .IsUnicode(false)
                         .HasColumnType("varchar(100)")
                         .HasColumnName("device_id");
+
+                    b.Property<string>("EmailMasked")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)")
+                        .HasColumnName("email_masked");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(45)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(45)")
+                        .HasColumnName("ip_address");
 
                     b.Property<string>("LoginMethod")
                         .IsRequired()
@@ -286,9 +350,9 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Outcome")
                         .IsRequired()
-                        .HasMaxLength(25)
+                        .HasMaxLength(30)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(25)")
+                        .HasColumnType("varchar(30)")
                         .HasColumnName("outcome");
 
                     b.Property<Guid?>("UserId")
@@ -297,15 +361,20 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OccurredAt")
+                        .HasDatabaseName("ix_login_audit_occurred_at");
+
                     b.HasIndex("UserId", "OccurredAt")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_login_audit_user_occurred");
 
                     b.ToTable("login_audit", "users", t =>
                         {
+                            t.HasCheckConstraint("ck_login_audit_client_type", "[client_type] IN ('Web','Mobile')");
+
                             t.HasCheckConstraint("ck_login_audit_method", "[login_method] IN ('PasswordOtp','Google','Apple','QuickLogin')");
 
-                            t.HasCheckConstraint("ck_login_audit_outcome", "[outcome] IN ('Success','InvalidCredentials','InvalidOtp','AccountLocked','AccountInactive')");
+                            t.HasCheckConstraint("ck_login_audit_outcome", "[outcome] IN ('Success','InvalidCredentials','InvalidOtp','Locked','Inactive','SocialEmailExists')");
                         });
                 });
 
@@ -319,13 +388,6 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("tinyint")
                         .HasColumnName("attempt_count");
 
-                    b.Property<string>("Channel")
-                        .IsRequired()
-                        .HasMaxLength(5)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(5)")
-                        .HasColumnName("channel");
-
                     b.Property<byte[]>("CodeHash")
                         .IsRequired()
                         .HasColumnType("binary(32)")
@@ -336,8 +398,10 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnName("consumed_at");
 
                     b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2(3)")
-                        .HasColumnName("created_at");
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime2(3)")
@@ -364,8 +428,8 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("TargetEmail")
                         .IsRequired()
-                        .HasMaxLength(250)
-                        .HasColumnType("nvarchar(250)")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)")
                         .HasColumnName("target_email");
 
                     b.Property<Guid?>("UserId")
@@ -377,9 +441,11 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                     b.HasIndex("ExpiresAt")
                         .HasDatabaseName("ix_otp_challenges_expires_at");
 
-                    b.HasIndex("InitiatedByUserId");
+                    b.HasIndex("InitiatedByUserId")
+                        .HasDatabaseName("ix_otp_challenges_initiated_by_user_id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_otp_challenges_user_id");
 
                     b.HasIndex("TargetEmail", "Purpose", "CreatedAt")
                         .IsDescending(false, false, true)
@@ -387,9 +453,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     b.ToTable("otp_challenges", "users", t =>
                         {
-                            t.HasCheckConstraint("ck_otp_challenges_channel", "[channel] IN ('Email')");
-
-                            t.HasCheckConstraint("ck_otp_challenges_purpose", "[purpose] IN ('Registration','Login','PasswordReset','DependentVerification','EmailChange')");
+                            t.HasCheckConstraint("ck_otp_challenges_purpose", "[purpose] IN ('Registration','Login','PasswordReset','DependentCreation','EmailChange')");
                         });
                 });
 
@@ -413,16 +477,6 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(100)")
                         .HasColumnName("device_id");
-
-                    b.Property<DateTime?>("DisabledAt")
-                        .HasColumnType("datetime2(3)")
-                        .HasColumnName("disabled_at");
-
-                    b.Property<string>("DisabledReason")
-                        .HasMaxLength(25)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(25)")
-                        .HasColumnName("disabled_reason");
 
                     b.Property<DateTime>("EnabledAt")
                         .HasColumnType("datetime2(3)")
@@ -460,6 +514,16 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("varbinary(512)")
                         .HasColumnName("public_key");
 
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<string>("RevokedReason")
+                        .HasMaxLength(25)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(25)")
+                        .HasColumnName("revoked_reason");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("user_id");
@@ -475,15 +539,16 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_quick_login_key_fingerprint");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_quick_login_user_id");
 
                     b.ToTable("quick_login_registrations", "users", t =>
                         {
-                            t.HasCheckConstraint("ck_quick_login_disabled_reason", "[disabled_reason] IS NULL OR [disabled_reason] IN ('UserDisabled','PasswordChanged','OtherUserEnabled','OtherUserLoggedIn','AccountDeactivated')");
-
                             t.HasCheckConstraint("ck_quick_login_platform", "[platform] IN ('iOS','Android')");
 
-                            t.HasCheckConstraint("ck_quick_login_state", "([is_enabled] = 1 AND [disabled_at] IS NULL) OR ([is_enabled] = 0 AND [disabled_at] IS NOT NULL)");
+                            t.HasCheckConstraint("ck_quick_login_revoked_reason", "[revoked_reason] IS NULL OR [revoked_reason] IN ('UserDisabled','PasswordChanged','ReplacedByOtherUser','SystemRevoked')");
+
+                            t.HasCheckConstraint("ck_quick_login_state", "([is_enabled] = 1 AND [revoked_at] IS NULL) OR ([is_enabled] = 0 AND [revoked_at] IS NOT NULL)");
                         });
                 });
 
@@ -492,6 +557,14 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                     b.Property<short>("Id")
                         .HasColumnType("smallint")
                         .HasColumnName("id");
+
+                    b.Property<byte?>("AgeFrom")
+                        .HasColumnType("tinyint")
+                        .HasColumnName("age_from");
+
+                    b.Property<byte?>("AgeTo")
+                        .HasColumnType("tinyint")
+                        .HasColumnName("age_to");
 
                     b.Property<string>("Code")
                         .IsRequired()
@@ -504,14 +577,6 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("bit")
                         .HasColumnName("is_active");
 
-                    b.Property<bool>("IsAgeBased")
-                        .HasColumnType("bit")
-                        .HasColumnName("is_age_based");
-
-                    b.Property<bool>("IsStaff")
-                        .HasColumnType("bit")
-                        .HasColumnName("is_staff");
-
                     b.Property<string>("NameAr")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)")
@@ -523,9 +588,16 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("nvarchar(100)")
                         .HasColumnName("name_en");
 
-                    b.Property<byte>("SortOrder")
-                        .HasColumnType("tinyint")
+                    b.Property<short>("SortOrder")
+                        .HasColumnType("smallint")
                         .HasColumnName("sort_order");
+
+                    b.Property<string>("UserType")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(8)")
+                        .HasColumnName("user_type");
 
                     b.HasKey("Id");
 
@@ -533,168 +605,177 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_rules_code");
 
-                    b.ToTable("rules", "users");
+                    b.ToTable("rules", "users", t =>
+                        {
+                            t.HasCheckConstraint("CK_rules_age_range", "([age_from] IS NOT NULL AND [age_to] IS NOT NULL AND [age_from] <= [age_to]) OR ([age_from] IS NULL AND [age_to] IS NULL)");
+
+                            t.HasCheckConstraint("ck_rules_user_type", "[user_type] IN ('External','Internal')");
+                        });
 
                     b.HasData(
                         new
                         {
                             Id = (short)1,
-                            Code = "CHILD",
+                            AgeFrom = (byte)6,
+                            AgeTo = (byte)12,
+                            Code = "Child",
                             IsActive = true,
-                            IsAgeBased = true,
-                            IsStaff = false,
                             NameEn = "Child",
-                            SortOrder = (byte)1
+                            SortOrder = (short)1,
+                            UserType = "External"
                         },
                         new
                         {
                             Id = (short)2,
-                            Code = "TEEN",
+                            AgeFrom = (byte)13,
+                            AgeTo = (byte)16,
+                            Code = "Teen",
                             IsActive = true,
-                            IsAgeBased = true,
-                            IsStaff = false,
                             NameEn = "Teen",
-                            SortOrder = (byte)2
+                            SortOrder = (short)2,
+                            UserType = "External"
                         },
                         new
                         {
                             Id = (short)3,
-                            Code = "ADULT",
+                            AgeFrom = (byte)17,
+                            AgeTo = (byte)120,
+                            Code = "Adult",
                             IsActive = true,
-                            IsAgeBased = true,
-                            IsStaff = false,
                             NameEn = "Adult",
-                            SortOrder = (byte)3
+                            SortOrder = (short)3,
+                            UserType = "External"
                         },
                         new
                         {
                             Id = (short)4,
-                            Code = "PARENT",
+                            Code = "Parent",
                             IsActive = true,
-                            IsAgeBased = false,
-                            IsStaff = false,
                             NameEn = "Parent",
-                            SortOrder = (byte)4
+                            SortOrder = (short)4,
+                            UserType = "External"
                         },
                         new
                         {
                             Id = (short)5,
-                            Code = "REGISTRATION_OFFICER",
+                            Code = "RegistrationOfficer",
                             IsActive = true,
-                            IsAgeBased = false,
-                            IsStaff = true,
                             NameEn = "Registration Officer",
-                            SortOrder = (byte)5
+                            SortOrder = (short)5,
+                            UserType = "Internal"
                         });
                 });
 
             modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
 
                     b.Property<string>("AccountStatus")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(17)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(17)");
+                        .HasColumnType("varchar(17)")
+                        .HasColumnName("account_status")
+                        .HasDefaultValueSql("'Active'");
+
+                    b.Property<DateTime?>("ActivationExpiresAt")
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("activation_expires_at");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2(3)");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.Property<Guid?>("CreatedBy")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("created_by_user_id");
 
                     b.Property<string>("Email")
+                        .IsRequired()
                         .ValueGeneratedOnUpdateSometimes()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)")
-                        .HasColumnName("Email");
+                        .HasColumnName("email");
 
                     b.Property<string>("FirstName")
                         .IsRequired()
                         .HasMaxLength(250)
-                        .HasColumnType("nvarchar(250)");
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("first_name");
 
                     b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
 
                     b.Property<string>("LastName")
                         .IsRequired()
                         .HasMaxLength(250)
-                        .HasColumnType("nvarchar(250)");
-
-                    b.Property<string>("MobileCountryCode")
-                        .HasMaxLength(5)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(5)");
-
-                    b.Property<string>("MobileNationalNumber")
-                        .HasMaxLength(15)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(15)");
-
-                    b.Property<string>("MobileUniquenessKey")
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasMaxLength(36)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(36)")
-                        .HasComputedColumnSql("CASE WHEN [UserType] = 'Child' THEN CONVERT([varchar](36), [Id]) ELSE '' END", true);
+                        .HasColumnType("nvarchar(250)")
+                        .HasColumnName("last_name");
 
                     b.Property<string>("NormalizedEmail")
+                        .IsRequired()
                         .ValueGeneratedOnUpdateSometimes()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)")
-                        .HasColumnName("NormalizedEmail");
+                        .HasColumnName("normalized_email");
 
-                    b.Property<DateTime?>("PendingActivationExpiresAt")
-                        .HasColumnType("datetime2(3)");
+                    b.Property<DateTime?>("PasswordChangedAt")
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("password_changed_at");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
+                        .HasColumnType("rowversion")
+                        .HasColumnName("row_version");
 
                     b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("updated_by_user_id");
 
                     b.Property<DateTime>("UpdatedOn")
-                        .HasColumnType("datetime2(3)");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
-                    b.Property<string>("UserKind")
+                    b.Property<string>("UserType")
                         .IsRequired()
                         .HasMaxLength(8)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(8)");
-
-                    b.Property<string>("UserType")
-                        .HasMaxLength(5)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(5)");
+                        .HasColumnType("varchar(8)")
+                        .HasColumnName("user_type");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ActivationExpiresAt")
+                        .HasDatabaseName("ix_users_activation_expires_at")
+                        .HasFilter("[account_status] = 'PendingActivation'");
 
                     b.HasIndex("CreatedBy");
 
                     b.HasIndex("UpdatedBy");
 
-                    b.HasIndex("MobileCountryCode", "MobileNationalNumber", "MobileUniquenessKey")
-                        .IsUnique()
-                        .HasDatabaseName("ux_users_mobile")
-                        .HasFilter("[MobileNationalNumber] IS NOT NULL");
-
-                    b.ToTable("AspNetUsers", "users", t =>
+                    b.ToTable("users", "users", t =>
                         {
-                            t.HasCheckConstraint("ck_users_account_status", "[AccountStatus] IN ('Active','PendingActivation','Deactivated')");
+                            t.HasCheckConstraint("ck_users_account_status", "[account_status] IN ('Active','PendingActivation','Deactivated')");
 
-                            t.HasCheckConstraint("ck_users_kind_profile", "([UserKind] = 'External' AND [UserType] IS NOT NULL AND [MobileCountryCode] IS NOT NULL AND [MobileNationalNumber] IS NOT NULL) OR ([UserKind] = 'Internal' AND [UserType] IS NULL AND (([MobileCountryCode] IS NULL AND [MobileNationalNumber] IS NULL) OR ([MobileCountryCode] IS NOT NULL AND [MobileNationalNumber] IS NOT NULL)))");
+                            t.HasCheckConstraint("ck_users_activation_expiry", "[account_status] <> 'PendingActivation' OR [activation_expires_at] IS NOT NULL");
 
-                            t.HasCheckConstraint("ck_users_pending_activation_expiry", "[AccountStatus] <> 'PendingActivation' OR [PendingActivationExpiresAt] IS NOT NULL");
+                            t.HasCheckConstraint("ck_users_first_name", "[first_name] COLLATE Latin1_General_100_BIN2 NOT LIKE N'%[^A-Za-zء-ي ]%'");
 
-                            t.HasCheckConstraint("ck_users_user_kind", "[UserKind] IN ('External','Internal')");
+                            t.HasCheckConstraint("ck_users_last_name", "[last_name] COLLATE Latin1_General_100_BIN2 NOT LIKE N'%[^A-Za-zء-ي ]%'");
 
-                            t.HasCheckConstraint("ck_users_user_type", "[UserType] IS NULL OR [UserType] IN ('Child','Teen','Adult')");
+                            t.HasCheckConstraint("ck_users_user_type", "[user_type] IN ('External','Internal')");
                         });
                 });
 
@@ -709,12 +790,15 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnName("disability_type_id");
 
                     b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2(3)")
-                        .HasColumnName("created_at");
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.HasKey("UserId", "DisabilityTypeId");
 
-                    b.HasIndex("DisabilityTypeId");
+                    b.HasIndex("DisabilityTypeId")
+                        .HasDatabaseName("ix_user_accessibility_needs_disability_type_id");
 
                     b.ToTable("user_accessibility_needs", "users");
                 });
@@ -725,21 +809,22 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("user_id");
 
-                    b.Property<short>("RuleId")
-                        .HasColumnType("smallint")
-                        .HasColumnName("rule_id");
-
                     b.Property<DateTime>("AssignedAt")
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("assigned_at");
 
                     b.Property<Guid?>("AssignedBy")
                         .HasColumnType("uniqueidentifier")
-                        .HasColumnName("assigned_by");
+                        .HasColumnName("assigned_by_user_id");
 
-                    b.HasKey("UserId", "RuleId");
+                    b.Property<short>("RuleId")
+                        .HasColumnType("smallint")
+                        .HasColumnName("rule_id");
 
-                    b.HasIndex("AssignedBy");
+                    b.HasKey("UserId");
+
+                    b.HasIndex("AssignedBy")
+                        .HasDatabaseName("ix_user_rule_assignments_assigned_by");
 
                     b.HasIndex("RuleId")
                         .HasDatabaseName("ix_user_rule_assignments_rule_id");
@@ -762,7 +847,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid?>("ChangedBy")
                         .HasColumnType("uniqueidentifier")
-                        .HasColumnName("changed_by");
+                        .HasColumnName("changed_by_user_id");
 
                     b.Property<short?>("FromRuleId")
                         .HasColumnType("smallint")
@@ -824,7 +909,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("varchar(100)")
                         .HasColumnName("device_id");
 
-                    b.Property<DateTime?>("ExpiresAt")
+                    b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("expires_at");
 
@@ -832,7 +917,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("issued_at");
 
-                    b.Property<DateTime?>("LastUsedAt")
+                    b.Property<DateTime>("LastUsedAt")
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("last_used_at");
 
@@ -857,6 +942,9 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_user_sessions_expires_at");
+
                     b.HasIndex("RefreshTokenHash")
                         .IsUnique()
                         .HasDatabaseName("ux_user_sessions_token_hash");
@@ -869,7 +957,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_user_sessions_client_type", "[client_type] IN ('Web','Mobile')");
 
-                            t.HasCheckConstraint("ck_user_sessions_revoked_reason", "[revoked_reason] IS NULL OR [revoked_reason] IN ('UserLogout','SystemRevoked')");
+                            t.HasCheckConstraint("ck_user_sessions_revoked_reason", "[revoked_reason] IS NULL OR [revoked_reason] IN ('UserLogout','PasswordChanged','SystemRevoked')");
                         });
                 });
 
@@ -880,21 +968,27 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnName("user_id");
 
                     b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2(3)")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid?>("CreatedBy")
-                        .HasColumnType("uniqueidentifier")
-                        .HasColumnName("created_by");
-
-                    b.Property<bool>("EmailNotificationsEnabled")
-                        .HasColumnType("bit")
-                        .HasColumnName("email_notifications_enabled");
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.Property<string>("Language")
                         .IsRequired()
                         .HasColumnType("char(2)")
                         .HasColumnName("language");
+
+                    b.Property<bool>("MarketingEmailsOptIn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("marketing_emails_opt_in");
+
+                    b.Property<bool>("NewsletterOptIn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false)
+                        .HasColumnName("newsletter_opt_in");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -903,13 +997,11 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("rowversion")
                         .HasColumnName("row_version");
 
-                    b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("uniqueidentifier")
-                        .HasColumnName("updated_by");
-
                     b.Property<DateTime>("UpdatedOn")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2(3)")
-                        .HasColumnName("updated_at");
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
 
                     b.HasKey("UserId");
 
@@ -921,16 +1013,16 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Domain.Entities.VerificationLockout", b =>
                 {
-                    b.Property<string>("Purpose")
-                        .HasMaxLength(25)
+                    b.Property<string>("Scope")
+                        .HasMaxLength(20)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(25)")
-                        .HasColumnName("purpose");
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("scope");
 
                     b.Property<string>("ScopeKey")
-                        .HasMaxLength(100)
+                        .HasMaxLength(64)
                         .IsUnicode(false)
-                        .HasColumnType("varchar(100)")
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("scope_key");
 
                     b.Property<byte>("FailedCount")
@@ -945,11 +1037,20 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("locked_until");
 
-                    b.HasKey("Purpose", "ScopeKey");
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.HasKey("Scope", "ScopeKey");
+
+                    b.HasIndex("LockedUntil")
+                        .HasDatabaseName("ix_verification_lockouts_locked_until");
 
                     b.ToTable("verification_lockouts", "users", t =>
                         {
-                            t.HasCheckConstraint("ck_verification_lockouts_purpose", "[purpose] IN ('Registration','Login','PasswordReset','DependentVerification','EmailChange')");
+                            t.HasCheckConstraint("ck_verification_lockouts_scope", "[scope] IN ('OtpEmail','AddDependent')");
                         });
                 });
 
@@ -957,211 +1058,271 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
 
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("concurrency_stamp");
 
                     b.Property<string>("Name")
                         .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("name");
 
                     b.Property<string>("NormalizedName")
                         .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("normalized_name");
 
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedName")
                         .IsUnique()
                         .HasDatabaseName("RoleNameIndex")
-                        .HasFilter("[NormalizedName] IS NOT NULL");
+                        .HasFilter("[normalized_name] IS NOT NULL");
 
-                    b.ToTable("AspNetRoles", "users");
+                    b.ToTable("roles", "users");
                 });
 
             modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationUser", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
 
                     b.Property<int>("AccessFailedCount")
-                        .HasColumnType("int");
+                        .HasColumnType("int")
+                        .HasColumnName("access_failed_count");
 
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("concurrency_stamp");
 
                     b.Property<string>("Email")
+                        .IsRequired()
                         .ValueGeneratedOnUpdateSometimes()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)")
-                        .HasColumnName("Email");
+                        .HasColumnName("email");
 
                     b.Property<bool>("EmailConfirmed")
-                        .HasColumnType("bit");
+                        .HasColumnType("bit")
+                        .HasColumnName("email_confirmed");
 
                     b.Property<bool>("LockoutEnabled")
-                        .HasColumnType("bit");
+                        .HasColumnType("bit")
+                        .HasColumnName("lockout_enabled");
 
                     b.Property<DateTimeOffset?>("LockoutEnd")
-                        .HasColumnType("datetimeoffset");
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("lockout_end");
 
                     b.Property<string>("NormalizedEmail")
+                        .IsRequired()
                         .ValueGeneratedOnUpdateSometimes()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)")
-                        .HasColumnName("NormalizedEmail");
+                        .HasColumnName("normalized_email");
 
                     b.Property<string>("NormalizedUserName")
+                        .IsRequired()
                         .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("normalized_user_name");
 
                     b.Property<string>("PasswordHash")
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("password_hash");
 
                     b.Property<string>("PhoneNumber")
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("phone_number");
 
                     b.Property<bool>("PhoneNumberConfirmed")
-                        .HasColumnType("bit");
+                        .HasColumnType("bit")
+                        .HasColumnName("phone_number_confirmed");
 
                     b.Property<string>("SecurityStamp")
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("security_stamp");
 
                     b.Property<bool>("TwoFactorEnabled")
-                        .HasColumnType("bit");
+                        .HasColumnType("bit")
+                        .HasColumnName("two_factor_enabled");
 
                     b.Property<string>("UserName")
+                        .IsRequired()
                         .HasMaxLength(256)
-                        .HasColumnType("nvarchar(256)");
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("user_name");
 
                     b.Property<byte[]>("_TableSharingConcurrencyTokenConvention_RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion")
-                        .HasColumnName("RowVersion");
+                        .HasColumnName("row_version");
 
                     b.HasKey("Id");
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique()
-                        .HasDatabaseName("ux_users_normalized_email")
-                        .HasFilter("[NormalizedEmail] IS NOT NULL");
+                        .HasDatabaseName("ux_users_normalized_email");
 
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
-                        .HasDatabaseName("UserNameIndex")
-                        .HasFilter("[NormalizedUserName] IS NOT NULL");
+                        .HasDatabaseName("ux_users_normalized_user_name");
 
-                    b.ToTable("AspNetUsers", "users");
+                    b.ToTable("users", "users");
+                });
+
+            modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationUserLogin", b =>
+                {
+                    b.Property<string>("LoginProvider")
+                        .HasColumnType("nvarchar(450)")
+                        .HasColumnName("login_provider");
+
+                    b.Property<string>("ProviderKey")
+                        .HasColumnType("nvarchar(450)")
+                        .HasColumnName("provider_key");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("SYSUTCDATETIME()");
+
+                    b.Property<bool>("IsPrivateRelay")
+                        .HasColumnType("bit")
+                        .HasColumnName("is_private_relay");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("ProviderDisplayName")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("provider_display_name");
+
+                    b.Property<string>("ProviderEmail")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)")
+                        .HasColumnName("provider_email");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("LoginProvider", "ProviderKey");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_user_logins_user_id");
+
+                    b.ToTable("user_logins", "users", t =>
+                        {
+                            t.HasCheckConstraint("ck_user_logins_provider", "[login_provider] IN ('Google','Apple')");
+                        });
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
+                        .HasColumnType("int")
+                        .HasColumnName("id");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("ClaimType")
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("claim_type");
 
                     b.Property<string>("ClaimValue")
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("claim_value");
 
                     b.Property<Guid>("RoleId")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("role_id");
 
                     b.HasKey("Id");
 
                     b.HasIndex("RoleId");
 
-                    b.ToTable("AspNetRoleClaims", "users");
+                    b.ToTable("role_claims", "users");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
+                        .HasColumnType("int")
+                        .HasColumnName("id");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("ClaimType")
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("claim_type");
 
                     b.Property<string>("ClaimValue")
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("claim_value");
 
                     b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
 
                     b.HasKey("Id");
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("AspNetUserClaims", "users");
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
-                {
-                    b.Property<string>("LoginProvider")
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<string>("ProviderKey")
-                        .HasColumnType("nvarchar(450)");
-
-                    b.Property<string>("ProviderDisplayName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("LoginProvider", "ProviderKey");
-
-                    b.HasIndex("UserId", "LoginProvider")
-                        .IsUnique()
-                        .HasDatabaseName("ux_AspNetUserLogins_user_provider");
-
-                    b.ToTable("AspNetUserLogins", "users");
+                    b.ToTable("user_claims", "users");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
 
                     b.Property<Guid>("RoleId")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("role_id");
 
                     b.HasKey("UserId", "RoleId");
 
                     b.HasIndex("RoleId");
 
-                    b.ToTable("AspNetUserRoles", "users");
+                    b.ToTable("user_roles", "users");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
                 {
                     b.Property<Guid>("UserId")
-                        .HasColumnType("uniqueidentifier");
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("LoginProvider")
-                        .HasColumnType("nvarchar(450)");
+                        .HasColumnType("nvarchar(450)")
+                        .HasColumnName("login_provider");
 
                     b.Property<string>("Name")
-                        .HasColumnType("nvarchar(450)");
+                        .HasColumnType("nvarchar(450)")
+                        .HasColumnName("name");
 
                     b.Property<string>("Value")
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("value");
 
                     b.HasKey("UserId", "LoginProvider", "Name");
 
-                    b.ToTable("AspNetUserTokens", "users");
+                    b.ToTable("user_tokens", "users");
                 });
 
             modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Domain.Entities.ExternalUser", b =>
@@ -1172,19 +1333,33 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Ilmi.Modules.UsersIdentity.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("TermsAcceptedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Ilmi.Modules.UsersIdentity.Domain.Entities.User", null)
                         .WithOne("ExternalUser")
-                        .HasForeignKey("Ilmi.Modules.UsersIdentity.Domain.Entities.ExternalUser", "UserId", "UserKind")
-                        .HasPrincipalKey("Ilmi.Modules.UsersIdentity.Domain.Entities.User", "Id", "UserKind")
+                        .HasForeignKey("Ilmi.Modules.UsersIdentity.Domain.Entities.ExternalUser", "UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Domain.Entities.InternalUser", b =>
                 {
+                    b.HasOne("Ilmi.Modules.UsersIdentity.Domain.Entities.Avatar", null)
+                        .WithMany()
+                        .HasForeignKey("AvatarId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Ilmi.Modules.UsersIdentity.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Ilmi.Modules.UsersIdentity.Domain.Entities.User", null)
                         .WithOne("InternalUser")
-                        .HasForeignKey("Ilmi.Modules.UsersIdentity.Domain.Entities.InternalUser", "UserId", "UserKind")
-                        .HasPrincipalKey("Ilmi.Modules.UsersIdentity.Domain.Entities.User", "Id", "UserKind")
+                        .HasForeignKey("Ilmi.Modules.UsersIdentity.Domain.Entities.InternalUser", "UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -1246,7 +1421,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Ilmi.Modules.UsersIdentity.Domain.Entities.User", null)
+                    b.HasOne("Ilmi.Modules.UsersIdentity.Domain.Entities.ExternalUser", null)
                         .WithMany("AccessibilityNeeds")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -1267,8 +1442,8 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.HasOne("Ilmi.Modules.UsersIdentity.Domain.Entities.User", null)
-                        .WithMany("RuleAssignments")
-                        .HasForeignKey("UserId")
+                        .WithOne("CurrentRule")
+                        .HasForeignKey("Ilmi.Modules.UsersIdentity.Domain.Entities.UserRuleAssignment", "UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -1316,12 +1491,21 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationUserLogin", b =>
+                {
+                    b.HasOne("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.HasOne("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationRole", null)
                         .WithMany()
                         .HasForeignKey("RoleId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -1330,16 +1514,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                     b.HasOne("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
-                {
-                    b.HasOne("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationUser", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -1348,13 +1523,13 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                     b.HasOne("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationRole", null)
                         .WithMany()
                         .HasForeignKey("RoleId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -1363,19 +1538,22 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                     b.HasOne("Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Identity.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Domain.Entities.ExternalUser", b =>
+                {
+                    b.Navigation("AccessibilityNeeds");
                 });
 
             modelBuilder.Entity("Ilmi.Modules.UsersIdentity.Domain.Entities.User", b =>
                 {
-                    b.Navigation("AccessibilityNeeds");
+                    b.Navigation("CurrentRule");
 
                     b.Navigation("ExternalUser");
 
                     b.Navigation("InternalUser");
-
-                    b.Navigation("RuleAssignments");
 
                     b.Navigation("RuleHistory");
 

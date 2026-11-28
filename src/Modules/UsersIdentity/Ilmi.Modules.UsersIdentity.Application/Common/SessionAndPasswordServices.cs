@@ -5,18 +5,18 @@ using Ilmi.SharedKernel.Domain;
 
 namespace Ilmi.Modules.UsersIdentity.Application.Common;
 
-public sealed record IssuedSession(Guid SessionId, Guid UserId, string Token, DateTime IssuedAt, DateTime? ExpiresAt);
+public sealed record IssuedSession(Guid SessionId, Guid UserId, string Token, DateTime IssuedAt, DateTime ExpiresAt);
 
 /// <summary>
 /// Creates and revokes sessions. The token is opaque and shown once; only its SHA-256 is stored.
-/// A session stays valid until it is revoked (logout or system revocation): there is no inactivity timeout.
+/// A session slides: it expires after session.web_timeout_seconds / session.mobile_timeout_seconds (default one year) without use, or when it is revoked.
 /// </summary>
-public sealed class SessionService(ISessionRepository sessions, ITokenService tokens, TimeProvider clock)
+public sealed class SessionService(ISessionRepository sessions, ITokenService tokens, TimeProvider clock, IdentitySecurityOptions options)
 {
     public IssuedSession Create(Guid userId, ClientType clientType, string? deviceId)
     {
         var token = tokens.GenerateToken();
-        var session = UserSession.Create(userId, clientType, deviceId, tokens.HashToken(token), clock.GetUtcNow().UtcDateTime);
+        var session = UserSession.Create(userId, clientType, deviceId, tokens.HashToken(token), clock.GetUtcNow().UtcDateTime, options.SessionTimeout(clientType));
         sessions.Add(session);
         return new IssuedSession(session.Id, userId, token, session.IssuedAt, session.ExpiresAt);
     }
@@ -45,7 +45,7 @@ public sealed class PasswordPolicy(IdentitySecurityOptions options)
 /// <summary>Disables the Quick Login registrations of a user (for example after a password change).</summary>
 public sealed class QuickLoginDisabler(IQuickLoginRepository quickLogins, TimeProvider clock)
 {
-    public async Task DisableAllForUserAsync(Guid userId, QuickLoginDisabledReason reason, CancellationToken ct)
+    public async Task DisableAllForUserAsync(Guid userId, QuickLoginRevokedReason reason, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         foreach (var r in await quickLogins.GetEnabledForUserAsync(userId, ct)) r.Disable(reason, now);
@@ -56,6 +56,6 @@ public sealed class QuickLoginDisabler(IQuickLoginRepository quickLogins, TimePr
     {
         var registration = await quickLogins.GetEnabledByDeviceAsync(deviceId, ct);
         if (registration is not null && registration.UserId != signedInUserId)
-            registration.Disable(QuickLoginDisabledReason.OtherUserLoggedIn, clock.GetUtcNow().UtcDateTime);
+            registration.Disable(QuickLoginRevokedReason.ReplacedByOtherUser, clock.GetUtcNow().UtcDateTime);
     }
 }

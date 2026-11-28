@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Ilmi.Modules.UsersIdentity.Domain\Ilmi.Modules.UsersIdentity.Domain.csproj" />
     <ProjectReference Include="..\Ilmi.Modules.UsersIdentity.Contracts\Ilmi.Modules.UsersIdentity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Platform\Ilmi.Modules.Platform.Contracts\Ilmi.Modules.Platform.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Ilmi.SharedKernel\Ilmi.SharedKernel.csproj" />
   </ItemGroup>
 

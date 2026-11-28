@@ -11,7 +11,7 @@ using Ilmi.SharedKernel.Domain;
 namespace Ilmi.Modules.UsersIdentity.Application.Commands.Identity;
 
 // ============================================================ step 1: email + password -> email OTP (UC003)
-public sealed record LoginWithPasswordCommand(string Email, string Password) : ICommand<OtpRequestedDto>;
+public sealed record LoginWithPasswordCommand(string Email, string Password, ClientType ClientType = ClientType.Web) : ICommand<OtpRequestedDto>;
 
 public sealed class LoginWithPasswordValidator : AbstractValidator<LoginWithPasswordCommand>
 {
@@ -35,26 +35,26 @@ public sealed class LoginWithPasswordHandler(
         // A social-only account has no password hash: it gets the same answer as a wrong password.
         if (user is null || !await accounts.HasPasswordAsync(user, ct))
         {
-            audit.Add(LoginAudit.Record(user?.Id, LoginMethod.PasswordOtp, LoginOutcome.InvalidCredentials, null, now));
+            audit.Add(LoginAudit.Record(user?.Id, LoginMethod.PasswordOtp, LoginOutcome.InvalidCredentials, c.ClientType, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.InvalidCredentials;
         }
         if (await accounts.IsLockedOutAsync(user, ct))
         {
-            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.AccountLocked, null, now));
+            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Locked, c.ClientType, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountLocked;
         }
         if (!await accounts.CheckPasswordAsync(user, c.Password, ct))
         {
             var locked = await accounts.RegisterFailedPasswordAsync(user, ct);
-            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, locked ? LoginOutcome.AccountLocked : LoginOutcome.InvalidCredentials, null, now));
+            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, locked ? LoginOutcome.Locked : LoginOutcome.InvalidCredentials, c.ClientType, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return locked ? IdentityErrors.AccountLocked : IdentityErrors.InvalidCredentials;
         }
         if (!user.CanSignIn)
         {
-            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.AccountInactive, null, now));
+            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Inactive, c.ClientType, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountInactive;
         }
@@ -92,7 +92,7 @@ public sealed class VerifyLoginOtpHandler(
         {
             var known = await users.GetByNormalizedEmailAsync(EmailAddress.Normalize(c.Email), UserIncludes.None, ct);
             audit.Add(LoginAudit.Record(known?.Id, LoginMethod.PasswordOtp,
-                verified.Error!.Type == ErrorType.Locked ? LoginOutcome.AccountLocked : LoginOutcome.InvalidOtp, c.DeviceId, now));
+                verified.Error!.Type == ErrorType.Locked ? LoginOutcome.Locked : LoginOutcome.InvalidOtp, c.ClientType, c.DeviceId, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return verified.Error!;
         }
@@ -101,13 +101,13 @@ public sealed class VerifyLoginOtpHandler(
         if (user is null) return IdentityErrors.OtpInvalid;
         if (!user.CanSignIn)
         {
-            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.AccountInactive, c.DeviceId, now));
+            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Inactive, c.ClientType, c.DeviceId, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountInactive;
         }
 
         var session = sessions.Create(user.Id, c.ClientType, c.DeviceId);
-        audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Success, c.DeviceId, now));
+        audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Success, c.ClientType, c.DeviceId, now, c.Email));
         if (c.DeviceId is not null) await quickLogin.DisableOtherUsersOnDeviceAsync(c.DeviceId, user.Id, ct);
         await uow.SaveChangesAsync(ct);
         return new SessionDto(session.SessionId, session.UserId, session.Token, session.IssuedAt, session.ExpiresAt);
@@ -144,13 +144,14 @@ public sealed class LoginWithExternalProviderHandler(
         if (user is null) return IdentityErrors.ExternalLoginNotRegistered;
         if (!user.CanSignIn)
         {
-            audit.Add(LoginAudit.Record(user.Id, method, LoginOutcome.AccountInactive, c.DeviceId, now));
+            audit.Add(LoginAudit.Record(user.Id, method, LoginOutcome.Inactive, c.ClientType, c.DeviceId, now, user.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountInactive;
         }
         var session = sessions.Create(user.Id, c.ClientType, c.DeviceId);
-        audit.Add(LoginAudit.Record(user.Id, method, LoginOutcome.Success, c.DeviceId, now));
+        audit.Add(LoginAudit.Record(user.Id, method, LoginOutcome.Success, c.ClientType, c.DeviceId, now, user.Email));
         if (c.DeviceId is not null) await quickLogin.DisableOtherUsersOnDeviceAsync(c.DeviceId, user.Id, ct);
+        await accounts.MarkExternalLoginUsedAsync(user, c.Provider, ct);
         await uow.SaveChangesAsync(ct);
         return new SessionDto(session.SessionId, session.UserId, session.Token, session.IssuedAt, session.ExpiresAt);
     }

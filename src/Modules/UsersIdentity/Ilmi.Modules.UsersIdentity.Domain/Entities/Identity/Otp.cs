@@ -13,7 +13,6 @@ public sealed class OtpChallenge
 
     public Guid Id { get; private set; }
     public OtpPurpose Purpose { get; private set; }
-    public OtpChannel Channel { get; private set; } = OtpChannel.Email;
     public string TargetEmail { get; private set; } = "";
     public Guid? UserId { get; private set; }
     /// <summary>The Parent, for dependent verification.</summary>
@@ -30,7 +29,7 @@ public sealed class OtpChallenge
     public static OtpChallenge Issue(OtpPurpose purpose, string targetEmail, Guid? userId, Guid? initiatedByUserId,
         byte[] codeHash, DateTime now, TimeSpan lifetime, byte[]? encryptedPayload = null) => new()
     {
-        Id = SequentialGuid.Create(), Purpose = purpose, Channel = OtpChannel.Email, TargetEmail = targetEmail,
+        Id = SequentialGuid.Create(), Purpose = purpose, TargetEmail = targetEmail,
         UserId = userId, InitiatedByUserId = initiatedByUserId, CodeHash = codeHash,
         ExpiresAt = now + lifetime, PendingPayload = encryptedPayload, CreatedAt = now
     };
@@ -59,20 +58,21 @@ public sealed class OtpChallenge
 }
 
 /// <summary>
-/// Temporary lock after too many failed verifications. Primary key (Purpose, ScopeKey): ScopeKey is a hash of the target
-/// email, or the Parent's user id for the Add Dependent lockout. It outlives the challenge so a new OTP cannot bypass it.
+/// Temporary lock after too many failed verifications. Primary key (Scope, ScopeKey): ScopeKey is the hex SHA-256 of the normalised
+/// email (scope OtpEmail, shared by ALL OTP purposes) or of the Parent's user id (scope AddDependent). It outlives the challenge so a new OTP cannot bypass it.
 /// </summary>
 public sealed class VerificationLockout
 {
     private VerificationLockout() { }
 
-    public OtpPurpose Purpose { get; private set; }
+    public VerificationScope Scope { get; private set; }
     public string ScopeKey { get; private set; } = "";
     public byte FailedCount { get; private set; }
     public DateTime? LastFailedAt { get; private set; }
     public DateTime? LockedUntil { get; private set; }
+    public DateTime UpdatedAt { get; private set; }
 
-    public static VerificationLockout Create(OtpPurpose purpose, string scopeKey) => new() { Purpose = purpose, ScopeKey = scopeKey };
+    public static VerificationLockout Create(VerificationScope scope, string scopeKey, DateTime now) => new() { Scope = scope, ScopeKey = scopeKey, UpdatedAt = now };
 
     public bool IsLocked(DateTime now) => LockedUntil is { } until && until > now;
 
@@ -85,13 +85,14 @@ public sealed class VerificationLockout
         if (LockedUntil is { } until && until <= now) { LockedUntil = null; FailedCount = 0; }
         if (FailedCount < byte.MaxValue) FailedCount++;
         LastFailedAt = now;
+        UpdatedAt = now;
         if (threshold is null || FailedCount < threshold) return false;
         LockedUntil = now + lockDuration;
         FailedCount = 0;
         return true;
     }
 
-    public void Lock(DateTime now, TimeSpan duration) { LockedUntil = now + duration; FailedCount = 0; }
+    public void Lock(DateTime now, TimeSpan duration) { LockedUntil = now + duration; FailedCount = 0; UpdatedAt = now; }
 
-    public void Reset() { FailedCount = 0; LastFailedAt = null; LockedUntil = null; }
+    public void Reset(DateTime now) { FailedCount = 0; LastFailedAt = null; LockedUntil = null; UpdatedAt = now; }
 }

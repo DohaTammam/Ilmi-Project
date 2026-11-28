@@ -12,7 +12,7 @@ public static class SessionAuthentication
 {
     public const string Scheme = "IlmiSession";
     public const string SessionIdClaim = "ilmi:sid";
-    public const string UserKindClaim = "ilmi:user_kind";
+    public const string UserTypeClaim = "ilmi:user_type";
 }
 
 /// <summary>
@@ -34,7 +34,7 @@ public sealed class SessionAuthenticationHandler(
         [
             new Claim(ClaimTypes.NameIdentifier, session.UserId.ToString()),
             new Claim(SessionAuthentication.SessionIdClaim, session.SessionId.ToString()),
-            new Claim(SessionAuthentication.UserKindClaim, session.UserKind)
+            new Claim(SessionAuthentication.UserTypeClaim, session.UserType)
         ], SessionAuthentication.Scheme);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SessionAuthentication.Scheme));
     }

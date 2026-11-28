@@ -64,7 +64,7 @@ public sealed class ResetPasswordHandler(
         if (!await accounts.HasPasswordAsync(user, ct)) return IdentityErrors.PasswordNotApplicable;     // social-only accounts have no password
         if (await accounts.CheckPasswordAsync(user, c.NewPassword, ct)) return IdentityErrors.PasswordSameAsCurrent;
 
-        await quickLogin.DisableAllForUserAsync(user.Id, QuickLoginDisabledReason.PasswordChanged, ct);   // password change disables Quick Login
+        await quickLogin.DisableAllForUserAsync(user.Id, QuickLoginRevokedReason.PasswordChanged, ct);   // password change disables Quick Login
         var set = await accounts.SetPasswordAsync(user, c.NewPassword, ct);
         if (set.IsFailure) return set.Error!;
         await uow.SaveChangesAsync(ct);
@@ -99,7 +99,7 @@ public sealed class ChangePasswordHandler(
         if (!policy.IsSatisfiedBy(c.NewPassword)) return IdentityErrors.PasswordPolicy;
         if (await accounts.CheckPasswordAsync(user, c.NewPassword, ct)) return IdentityErrors.PasswordSameAsCurrent;
 
-        await quickLogin.DisableAllForUserAsync(userId, QuickLoginDisabledReason.PasswordChanged, ct);
+        await quickLogin.DisableAllForUserAsync(userId, QuickLoginRevokedReason.PasswordChanged, ct);
         var set = await accounts.SetPasswordAsync(user, c.NewPassword, ct);
         if (set.IsFailure) return set.Error!;
         await uow.SaveChangesAsync(ct);

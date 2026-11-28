@@ -62,8 +62,8 @@ public sealed class AuditSaveChangesInterceptor(ICurrentUser currentUser, TimePr
                     auditable.UpdatedOn = now;
                     auditable.UpdatedBy = actor;
                     // CreatedAt/CreatedBy never change after insert.
-                    entry.Property(nameof(IAuditable.CreatedAt)).IsModified = false;
-                    entry.Property(nameof(IAuditable.CreatedBy)).IsModified = false;
+                    if (entry.Metadata.FindProperty(nameof(IAuditable.CreatedAt)) is not null) entry.Property(nameof(IAuditable.CreatedAt)).IsModified = false;
+                    if (entry.Metadata.FindProperty(nameof(IAuditable.CreatedBy)) is not null) entry.Property(nameof(IAuditable.CreatedBy)).IsModified = false;
                     break;
             }
         }

@@ -27,8 +27,8 @@ public interface IUserRepository
     Task<User?> GetByIdAsync(Guid id, UserIncludes includes, CancellationToken ct);
     Task<User?> GetByNormalizedEmailAsync(string normalizedEmail, UserIncludes includes, CancellationToken ct);
     Task<bool> EmailExistsAsync(string normalizedEmail, CancellationToken ct);
-    /// <summary>True when a user other than a Child already uses this mobile number (Children may share numbers).</summary>
-    Task<bool> MobileInUseAsync(string countryCode, string nationalNumber, CancellationToken ct);
+    /// <summary>True when any account already uses this international mobile number (unique across all accounts, children included).</summary>
+    Task<bool> MobileInUseAsync(string mobileE164, CancellationToken ct);
     Task<bool> QrCodeExistsAsync(string qrCode, CancellationToken ct);
     Task<bool> AvatarExistsAsync(short avatarId, CancellationToken ct);
     Task<IReadOnlyList<DisabilityType>> GetDisabilityTypesAsync(CancellationToken ct);
@@ -44,7 +44,9 @@ public interface IUserAccountManager
 {
     /// <summary>Creates the user (with its profile and settings). A null password creates a social-only account. Maps duplicate email, mobile or QR code and password-policy failures to errors.</summary>
     Task<Result> CreateAsync(User user, string? password, CancellationToken ct);
-    Task<Result> AddExternalLoginAsync(User user, ExternalProvider provider, string subject, CancellationToken ct);
+    Task<Result> AddExternalLoginAsync(User user, ExternalProvider provider, string subject, string providerEmail, bool isPrivateRelay, CancellationToken ct);
+    /// <summary>Records the last successful login with this provider (user_logins.last_used_at).</summary>
+    Task MarkExternalLoginUsedAsync(User user, ExternalProvider provider, CancellationToken ct);
     Task<User?> FindByExternalLoginAsync(ExternalProvider provider, string subject, CancellationToken ct);
     Task<bool> HasPasswordAsync(User user, CancellationToken ct);
     Task<bool> CheckPasswordAsync(User user, string password, CancellationToken ct);
@@ -61,7 +63,7 @@ public interface IOtpRepository
     void Add(OtpChallenge challenge);
     Task<OtpChallenge?> GetLatestAsync(OtpPurpose purpose, string targetEmail, CancellationToken ct);
     void Add(VerificationLockout lockout);
-    Task<VerificationLockout?> GetLockoutAsync(OtpPurpose purpose, string scopeKey, CancellationToken ct);
+    Task<VerificationLockout?> GetLockoutAsync(VerificationScope scope, string scopeKey, CancellationToken ct);
 }
 
 public interface ISessionRepository

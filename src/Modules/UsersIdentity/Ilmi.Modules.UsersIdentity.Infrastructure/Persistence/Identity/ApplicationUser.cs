@@ -39,3 +39,15 @@ public sealed class ApplicationRole : IdentityRole<Guid>
     public ApplicationRole() { }
     public ApplicationRole(string name) : base(name) { }
 }
+
+/// <summary>
+/// A Google/Apple identity linked to an account (users.user_logins). Identity's login row (provider, provider key, user id) plus four columns
+/// of ours: the email the provider returned, whether Apple hid it behind a private relay, and when it was linked and last used.
+/// </summary>
+public sealed class ApplicationUserLogin : IdentityUserLogin<Guid>
+{
+    public string ProviderEmail { get; set; } = "";
+    public bool IsPrivateRelay { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime? LastUsedAt { get; set; }
+}

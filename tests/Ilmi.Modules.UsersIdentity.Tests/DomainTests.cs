@@ -23,7 +23,7 @@ public class AgeBandsTests
 
     [Fact]
     public void A_twelve_year_old_is_a_child() =>
-        Assert.Equal(UserType.Child, AgeBands.Classify(new DateOnly(2014, 1, 1), Today));
+        Assert.Equal(LifeStage.Child, AgeBands.Classify(new DateOnly(2014, 1, 1), Today));
 
     [Fact]
     public void Age_counts_completed_years_only() =>
@@ -72,8 +72,8 @@ public class UserTests
     private static readonly DateTime Now = new(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc);
 
     private static NewExternalUser Data(DateOnly? dob = null, string email = "sara@example.com") => new(
-        "Sara", "Alharbi", email, "+966", "501234567", dob ?? new DateOnly(1990, 5, 20), Gender.Female, true, false,
-        QrCode.Generate(), null, Now, Language.En);
+        "Sara", "Alharbi", email, (short)1, "+966", "501234567", dob ?? new DateOnly(1990, 5, 20), Gender.Female, true,
+        QrCode.Generate(), null, "1.0", Now, Language.En);
 
     private static User External(DateOnly? dob = null) => User.CreateExternal(Data(dob), Today, Now).Value;
 
@@ -81,8 +81,8 @@ public class UserTests
     public void External_user_gets_type_rule_settings_and_history_from_the_date_of_birth()
     {
         var adult = External(new DateOnly(1990, 5, 20));
-        Assert.Equal(UserKind.External, adult.UserKind);
-        Assert.Equal(UserType.Adult, adult.UserType);
+        Assert.Equal(UserType.External, adult.UserType);
+        Assert.Equal(LifeStage.Adult, adult.LifeStage);
         Assert.True(adult.HasRule(RuleIds.Adult));
         Assert.NotNull(adult.Settings);
         Assert.Equal(AccountStatus.Active, adult.AccountStatus);
@@ -90,9 +90,9 @@ public class UserTests
         Assert.Equal(RuleChangeReason.Registered, history.Reason);
         Assert.Null(history.FromRuleId);
 
-        Assert.Equal(UserType.Teen, External(new DateOnly(2010, 11, 26)).UserType);
+        Assert.Equal(LifeStage.Teen, External(new DateOnly(2010, 11, 26)).LifeStage);
         Assert.True(External(new DateOnly(2010, 11, 26)).HasRule(RuleIds.Teen));
-        Assert.Equal(UserType.Child, External(new DateOnly(2014, 1, 1)).UserType);
+        Assert.Equal(LifeStage.Child, External(new DateOnly(2014, 1, 1)).LifeStage);
     }
 
     [Fact]
@@ -107,11 +107,11 @@ public class UserTests
     public void Internal_user_has_no_age_classification_profile_data_or_rule()
     {
         var user = User.CreateInternal("Omar", "Staff", "omar@ilmi.example", Language.Ar, Now).Value;
-        Assert.Equal(UserKind.Internal, user.UserKind);
-        Assert.Null(user.UserType);
+        Assert.Equal(UserType.Internal, user.UserType);
+        Assert.Null(user.LifeStage);
         Assert.Null(user.DateOfBirth);
         Assert.Null(user.QrCode);
-        Assert.Null(user.MobileNationalNumber);
+        Assert.Null(user.MobileE164);
         Assert.Empty(user.RuleAssignments);
         Assert.False(user.IsExternal);
     }
@@ -126,14 +126,14 @@ public class UserTests
         Assert.NotNull(external.ExternalUser);
         Assert.Null(external.InternalUser);
         Assert.Equal(external.Id, external.ExternalUser!.UserId);
-        Assert.Equal(UserKind.External, external.ExternalUser.UserKind);
+        Assert.Equal(LifeStage.Adult, external.ExternalUser.LifeStage);
 
-        var staff = User.CreateInternal("Omar", "Staff", "omar@ilmi.example", Language.Ar, Now, "+966", "500000001", new DateOnly(1988, 3, 4)).Value;
+        var staff = User.CreateInternal("Omar", "Staff", "omar@ilmi.example", Language.Ar, Now, "+966500000001", new DateOnly(1988, 3, 4)).Value;
         Assert.NotNull(staff.InternalUser);
         Assert.Null(staff.ExternalUser);
-        Assert.Equal(UserKind.Internal, staff.InternalUser!.UserKind);
-        Assert.Equal(("+966", "500000001", new DateOnly(1988, 3, 4)), (staff.MobileCountryCode, staff.MobileNationalNumber, staff.DateOfBirth!.Value));
-        Assert.Null(staff.UserType);                                       // no age classification for staff
+        Assert.Equal(staff.Id, staff.InternalUser!.UserId);
+        Assert.Equal(("+966500000001", new DateOnly(1988, 3, 4)), (staff.MobileE164, staff.DateOfBirth!.Value));
+        Assert.Null(staff.LifeStage);                                       // no age classification for staff
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class UserTests
     {
         var user = User.CreateInternal("Omar", "Staff", "omar@ilmi.example", Language.Ar, Now).Value;
         Assert.Equal(UserErrors.ExternalOnly, user.ReplaceAccessibilityNeeds([1], Now).Error);
-        Assert.Equal(UserErrors.ExternalOnly, user.UpdateExternalProfile("A", "B", null, null, false, false).Error);
+        Assert.Equal(UserErrors.ExternalOnly, user.UpdateExternalProfile("A", "B", null, null).Error);
     }
 
     [Theory]
@@ -156,7 +156,7 @@ public class UserTests
     [InlineData("+966", "123")]
     public void Rejects_invalid_mobile_numbers(string code, string number)
     {
-        var data = Data() with { MobileCountryCode = code, MobileNationalNumber = number };
+        var data = Data() with { MobileCallingCode = code, MobileNationalNumber = number };
         Assert.Equal(UserErrors.MobileInvalid, User.CreateExternal(data, Today, Now).Error);
     }
 
@@ -165,8 +165,8 @@ public class UserTests
     {
         var parent = External(new DateOnly(1985, 1, 1));
         Assert.True(parent.ReplaceRule(RuleIds.Adult, RuleIds.Parent, RuleChangeReason.DependentAdded, Now, null, Guid.NewGuid()).IsSuccess);
-        Assert.Equal(UserKind.External, parent.UserKind);
-        Assert.Equal(UserType.Adult, parent.UserType);          // a Parent stays an Adult
+        Assert.Equal(UserType.External, parent.UserType);
+        Assert.Equal(LifeStage.Adult, parent.LifeStage);          // a Parent stays an Adult
         Assert.True(parent.HasRule(RuleIds.Parent));
         Assert.False(parent.HasRule(RuleIds.Adult));
     }
@@ -190,12 +190,12 @@ public class UserTests
         Assert.Equal(UserErrors.RuleNotAssigned, External().ReplaceRule(RuleIds.Parent, RuleIds.Adult, RuleChangeReason.LastDependentUnlinked, Now, null, null).Error);
 
     [Fact]
-    public void The_model_does_not_force_a_single_Rule()
+    public void A_user_has_exactly_one_current_Rule()
     {
-        // Whether a user may hold several Rules is an open business decision: the domain neither forbids nor requires it.
+        // users.user_rule_assignments is keyed by user_id: one current Rule. (If several are allowed later, Q17, the key changes in one migration.)
         var user = External();
-        Assert.True(user.AssignRule(RuleIds.RegistrationOfficer, RuleChangeReason.OfficerAssigned, Now, null, null).IsSuccess);
-        Assert.Equal(2, user.RuleAssignments.Count);
+        Assert.Equal(UserErrors.RuleAlreadyAssigned, user.AssignRule(RuleIds.RegistrationOfficer, RuleChangeReason.OfficerAssigned, Now, null, null).Error);
+        Assert.Single(user.RuleAssignments);
     }
 
     [Fact]
@@ -213,7 +213,7 @@ public class UserTests
     {
         var user = User.CreateExternal(Data(new DateOnly(2014, 1, 1), "kid@example.com"), Today, Now, TimeSpan.FromMinutes(10)).Value;
         Assert.Equal(AccountStatus.PendingActivation, user.AccountStatus);
-        Assert.Equal(Now.AddMinutes(10), user.PendingActivationExpiresAt);
+        Assert.Equal(Now.AddMinutes(10), user.ActivationExpiresAt);
         Assert.False(user.CanSignIn);
 
         var late = User.CreateExternal(Data(new DateOnly(2014, 1, 1), "kid2@example.com"), Today, Now, TimeSpan.FromMinutes(10)).Value;
@@ -221,7 +221,7 @@ public class UserTests
 
         Assert.True(user.ActivatePendingAccount(Now.AddMinutes(9)).IsSuccess);
         Assert.Equal(AccountStatus.Active, user.AccountStatus);
-        Assert.Null(user.PendingActivationExpiresAt);
+        Assert.Null(user.ActivationExpiresAt);
         Assert.Equal(UserErrors.NotPendingActivation, user.ActivatePendingAccount(Now).Error);
     }
 
@@ -254,11 +254,14 @@ public class SessionAndQuickLoginDomainTests
     private static readonly DateTime Now = new(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void Session_never_expires_by_itself_and_revocation_is_idempotent()
+    public void Session_slides_with_use_and_revocation_is_idempotent()
     {
-        var session = UserSession.Create(Guid.NewGuid(), ClientType.Web, null, [1, 2, 3], Now);
-        Assert.Null(session.ExpiresAt);
-        Assert.True(session.IsActive(Now.AddDays(3650)));            // no inactivity or age limit
+        var session = UserSession.Create(Guid.NewGuid(), ClientType.Web, null, [1, 2, 3], Now, TimeSpan.FromDays(365));
+        Assert.Equal(Now.AddDays(365), session.ExpiresAt);
+        Assert.True(session.IsActive(Now.AddDays(364)));
+        Assert.False(session.IsActive(Now.AddDays(366)));            // expired without use
+        session.Touch(Now.AddDays(300), TimeSpan.FromDays(365));     // sliding: a use moves the expiry forward
+        Assert.True(session.IsActive(Now.AddDays(600)));
 
         session.Revoke(SessionRevokedReason.UserLogout, Now.AddHours(1));
         session.Revoke(SessionRevokedReason.SystemRevoked, Now.AddHours(2));
@@ -276,10 +279,10 @@ public class SessionAndQuickLoginDomainTests
         Assert.Equal(System.Security.Cryptography.SHA256.HashData(key), registration.KeyFingerprint);
 
         registration.IssueChallenge([1, 2], Now.AddMinutes(1));
-        registration.Disable(QuickLoginDisabledReason.PasswordChanged, Now);
-        registration.Disable(QuickLoginDisabledReason.UserDisabled, Now.AddMinutes(5));
+        registration.Disable(QuickLoginRevokedReason.PasswordChanged, Now);
+        registration.Disable(QuickLoginRevokedReason.UserDisabled, Now.AddMinutes(5));
         Assert.False(registration.IsEnabled);
-        Assert.Equal(QuickLoginDisabledReason.PasswordChanged, registration.DisabledReason);
+        Assert.Equal(QuickLoginRevokedReason.PasswordChanged, registration.RevokedReason);
         Assert.Null(registration.ChallengeNonce);   // a disabled registration holds no challenge
     }
 }
@@ -290,9 +293,6 @@ public class OtpDomainTests
 
     private static OtpChallenge Issue(byte[]? payload = null) =>
         OtpChallenge.Issue(OtpPurpose.Login, "a@b.co", null, null, [1, 2, 3], Now, TimeSpan.FromSeconds(180), payload);
-
-    [Fact]
-    public void Channel_is_always_email() => Assert.Equal(OtpChannel.Email, Issue().Channel);
 
     [Fact]
     public void Expires_after_the_lifetime_and_is_single_use()
@@ -325,7 +325,7 @@ public class OtpDomainTests
     [Fact]
     public void Lockout_without_a_threshold_counts_but_never_locks()
     {
-        var lockout = VerificationLockout.Create(OtpPurpose.DependentVerification, "parent");
+        var lockout = VerificationLockout.Create(VerificationScope.AddDependent, "parent", Now);
         for (var i = 0; i < 20; i++) Assert.False(lockout.RegisterFailure(Now, null, TimeSpan.FromMinutes(10)));
         Assert.False(lockout.IsLocked(Now));
     }
@@ -333,7 +333,7 @@ public class OtpDomainTests
     [Fact]
     public void Lockout_with_a_threshold_locks_for_the_duration()
     {
-        var lockout = VerificationLockout.Create(OtpPurpose.DependentVerification, "parent");
+        var lockout = VerificationLockout.Create(VerificationScope.AddDependent, "parent", Now);
         Assert.False(lockout.RegisterFailure(Now, 2, TimeSpan.FromMinutes(10)));
         Assert.True(lockout.RegisterFailure(Now, 2, TimeSpan.FromMinutes(10)));
         Assert.True(lockout.IsLocked(Now.AddMinutes(9)));

@@ -1,6 +1,7 @@
 # ilmi database ERDs (one diagram per area)
 
-Design only. Nothing here has been created in SQL Server. Target: one SQL Server database, one schema per module.
+Design **and implementation**: every table below exists as an EF Core configuration and migration in its module (revision 7, 43 tables). Target: one SQL Server database, one schema per module.
+Column-level detail with explanations is in [db-table-reference.md](db-table-reference.md); constraints, indexes and decisions are in [database-design.md](database-design.md).
 
 ## How to read these diagrams
 
@@ -15,81 +16,82 @@ Design only. Nothing here has been created in SQL Server. Target: one SQL Server
 | **Dotted line** | Logical cross-module reference (no constraint). The other module's table is drawn as a stub named `<Module>_<table>` showing only its key |
 | `\|\|--o{` etc. | Crow's foot cardinality: `\|\|` exactly one, `o\|` zero or one, `}o` zero or many, `}\|` one or many |
 
-Types are SQL Server types (`uniqueidentifier`, `datetime2(3)` in UTC, `rowversion`). `+A` columns (the audit set) are written out only where
-they matter: `created_at`, `updated_at`, `created_by`, `updated_by` on mutable business tables.
+Types are SQL Server types (`uniqueidentifier`, `datetime2(3)` in UTC, `rowversion`). Audit columns (`created_at`, `updated_at`, `created_by_user_id`, `updated_by_user_id`) are written out where the table has them.
 
 Diagram index: [1 Users core](#1-users--identity--accounts-and-profiles), [2 Rules](#2-users--identity--rules), [3 Authentication](#3-users--identity--authentication),
-[4 Family](#4-family), [5 Notifications](#5-notifications), [6 Platform](#6-platform), [7 Support](#7-support), [8 CMS exhibitions](#8-cms--exhibitions), [9 CMS pages, updates, onboarding](#9-cms--pages-updates-onboarding).
+[4 Family](#4-family), [5 Notifications](#5-notifications), [6 Platform](#6-platform), [7 Support](#7-support), [8 CMS exhibitions](#8-cms--exhibitions), [9 CMS pages, updates, events, onboarding](#9-cms--pages-updates-events-onboarding).
 
 ---
 
 ## 1. Users & Identity: accounts and profiles
 
-Schema `users`. **`AspNetUsers` is ASP.NET Core Identity's users table and the main users table**: email, password hash, lockout, security stamp
-and phone fields come from Identity; the module adds the shared account fields. Person data lives in two profile tables, each with a foreign key
-to `AspNetUsers`: `external_users` (visitors, parents, teens, children) and `internal_users` (staff). Email is the login identifier and stays on `AspNetUsers`.
-**The mobile number and `UserType` are on `AspNetUsers` too**, so that ONE unique index can keep mobile numbers unique across Internal and External users
-(Children excepted). In code, the Identity user lives in Infrastructure and the Domain `User` is a plain class; both map the same `AspNetUsers` row.
-Identity tables keep Identity's standard names and columns; the module's own tables use snake_case.
+Schema `users`. **`users` is ASP.NET Core Identity's users table** (`AspNetUsers`, renamed to snake_case): email, password hash, lockout, security stamp and phone fields come from Identity; the module adds the shared account fields. Person data lives in two profile tables, each keyed by a foreign key to `users`: `external_user_profiles` (visitors, parents, teens, children) and `internal_users` (staff). Email is the login identifier and stays on `users`.
+**The mobile number is on the profiles** (External: `mobile_country_id` + `mobile_national_number` + `mobile_e164`, unique across all accounts; Internal: optional `mobile_phone` in E.164). That a profile belongs to an account of the right `user_type` is checked by the application, not by a composite key.
+In code, the Identity user lives in Infrastructure and the Domain `User` is a plain class; both map the same `users` row.
 
 ```mermaid
 erDiagram
-  AspNetUsers ||--o| external_users : "physical FK (UserId, UserKind), 1 : 0..1"
-  AspNetUsers ||--o| internal_users : "physical FK (UserId, UserKind), 1 : 0..1"
-  AspNetUsers ||--o| user_settings : "physical FK, 1 : 0..1"
-  avatars |o--o{ external_users : "physical FK"
-  AspNetUsers ||--o{ user_accessibility_needs : "physical FK, cascade"
+  users ||--o| external_user_profiles : "physical FK user_id, 1 : 0..1"
+  users ||--o| internal_users : "physical FK user_id, 1 : 0..1"
+  users ||--o| user_settings : "physical FK, 1 : 0..1"
+  avatars |o--o{ external_user_profiles : "physical FK"
+  avatars |o--o{ internal_users : "physical FK"
+  external_user_profiles ||--o{ user_accessibility_needs : "physical FK, cascade"
   disability_types ||--o{ user_accessibility_needs : "physical FK"
 
-  AspNetUsers {
-    uniqueidentifier Id PK "Identity key"
-    nvarchar(256) UserName "the email address"
-    nvarchar(256) NormalizedUserName UK "null; Identity UserNameIndex"
-    nvarchar(256) Email "null; as entered"
-    nvarchar(256) NormalizedEmail UK "null; login identifier; unique filtered index"
-    bit EmailConfirmed
-    nvarchar(max) PasswordHash "null; Identity hash; null for social-only users"
-    nvarchar(max) SecurityStamp "null"
-    nvarchar(max) ConcurrencyStamp "null"
-    nvarchar(max) PhoneNumber "null; not used: mobile is in the profile tables"
-    bit PhoneNumberConfirmed
-    bit TwoFactorEnabled
-    datetimeoffset LockoutEnd "null"
-    bit LockoutEnabled
-    int AccessFailedCount
-    nvarchar(250) FirstName
-    nvarchar(250) LastName
-    varchar(8) UserKind "External|Internal; UQ(Id,UserKind)"
-    varchar(5) MobileCountryCode "null; required for External, optional for Internal"
-    varchar(15) MobileNationalNumber "null; unique with country code and MobileUniquenessKey (ux_users_mobile)"
-    varchar(5) UserType "null; Child|Teen|Adult; External only, NULL for Internal"
-    varchar(36) MobileUniquenessKey "computed, persisted: the user's own Id for a Child, empty for everyone else"
-    varchar(17) AccountStatus "Active|PendingActivation|Deactivated; lifecycle"
-    datetime2(3) PendingActivationExpiresAt "null; required while PendingActivation"
-    bit IsActive "administrative access gate"
-    datetime2(3) CreatedAt
-    uniqueidentifier CreatedBy "null; FK AspNetUsers.Id"
-    datetime2(3) UpdatedOn "set automatically by the EF interceptor"
-    uniqueidentifier UpdatedBy "null; FK AspNetUsers.Id"
-    rowversion RowVersion
+  users {
+    uniqueidentifier id PK "Identity key"
+    nvarchar(256) user_name "the email address"
+    nvarchar(256) normalized_user_name UK "ux_users_normalized_user_name"
+    nvarchar(256) email "login identifier; as entered"
+    nvarchar(256) normalized_email UK "ux_users_normalized_email"
+    bit email_confirmed
+    nvarchar(max) password_hash "null; Identity hash; null for social-only users"
+    datetime2(3) password_changed_at "null"
+    nvarchar(max) security_stamp "null"
+    nvarchar(max) concurrency_stamp "null"
+    nvarchar(max) phone_number "null; not used: mobile is in the profile tables"
+    bit phone_number_confirmed
+    bit two_factor_enabled
+    datetimeoffset lockout_end "null"
+    bit lockout_enabled
+    int access_failed_count
+    varchar(8) user_type "External|Internal"
+    nvarchar(250) first_name "CHECK Arabic or English letters and spaces"
+    nvarchar(250) last_name "CHECK Arabic or English letters and spaces"
+    varchar(17) account_status "Active|PendingActivation|Deactivated; default Active"
+    bit is_active "administrative access gate; default 1"
+    datetime2(3) activation_expires_at "null; required while PendingActivation"
+    datetime2(3) created_at
+    datetime2(3) updated_at "set automatically by the EF interceptor"
+    uniqueidentifier created_by_user_id "null; FK users.id"
+    uniqueidentifier updated_by_user_id "null; FK users.id"
+    rowversion row_version
   }
-  external_users {
-    uniqueidentifier user_id PK "FK AspNetUsers.Id"
-    varchar(8) user_kind "fixed External; FK (user_id,user_kind)"
+  external_user_profiles {
+    uniqueidentifier user_id PK "FK users.id"
     date date_of_birth
     varchar(6) gender "null; Male|Female"
-    char(10) qr_code UK "0-9 A-Z"
+    varchar(5) life_stage "Child|Teen|Adult"
+    smallint mobile_country_id "logical -> platform.country_calling_codes.id"
+    varchar(15) mobile_national_number "digits only"
+    varchar(16) mobile_e164 UK "unique across all accounts, children included"
+    char(10) qr_code UK "0-9 A-Z; collation Latin1_General_100_BIN2"
     smallint avatar_id FK "null"
-    bit receive_newsletter
-    bit notify_ilmi_special_needs
+    varchar(20) terms_version
     datetime2(3) terms_accepted_at
+    uniqueidentifier terms_accepted_by_user_id FK "FK users.id; the user or the Parent"
+    datetime2(3) created_at
+    datetime2(3) updated_at
     rowversion row_version
   }
   internal_users {
-    uniqueidentifier user_id PK "FK AspNetUsers.Id"
-    varchar(8) user_kind "fixed Internal; FK (user_id,user_kind)"
+    uniqueidentifier user_id PK "FK users.id"
+    varchar(16) mobile_phone "null; E.164"
+    smallint avatar_id FK "null"
     date date_of_birth "null"
-    rowversion row_version
+    datetime2(3) updated_at
+    uniqueidentifier updated_by_user_id FK "null; null = system"
   }
   avatars {
     smallint id PK
@@ -97,7 +99,7 @@ erDiagram
     nvarchar(100) name_en
     nvarchar(100) name_ar "null; Arabic names not provided"
     nvarchar(250) image_key
-    tinyint sort_order
+    smallint sort_order
     bit is_active
   }
   disability_types {
@@ -105,22 +107,21 @@ erDiagram
     varchar(40) code UK
     nvarchar(100) name_en
     nvarchar(100) name_ar
-    tinyint sort_order
+    smallint sort_order
     bit is_active
   }
   user_accessibility_needs {
-    uniqueidentifier user_id PK "FK AspNetUsers.Id, cascade"
+    uniqueidentifier user_id PK "FK external_user_profiles.user_id, cascade"
     smallint disability_type_id PK "FK disability_types.id, restrict"
     datetime2(3) created_at
   }
   user_settings {
-    uniqueidentifier user_id PK "FK AspNetUsers.Id"
+    uniqueidentifier user_id PK "FK users.id"
     char(2) language "ar|en"
-    bit email_notifications_enabled
+    bit marketing_emails_opt_in "default 0"
+    bit newsletter_opt_in "default 0"
     datetime2(3) created_at
-    uniqueidentifier created_by "null"
-    datetime2(3) updated_at "UpdatedOn"
-    uniqueidentifier updated_by "null"
+    datetime2(3) updated_at
     rowversion row_version
   }
 ```
@@ -129,37 +130,38 @@ erDiagram
 
 ## 2. Users & Identity: Rules
 
-`UserType` (age) and `Rule` (business category) are separate. A Parent keeps `UserType = Adult`. `user_rule_assignments` holds the Rules **currently** assigned (PK (user_id, rule_id): the same Rule cannot be assigned twice; no unique constraint on user_id because one-or-several is an open decision);
-`user_rule_history` is the append-only record of every change. Rules are **not** Identity roles: Identity roles (`AspNetRoles`) are security roles and are separate.
+`LifeStage` (age group) and `Rule` (business category) are separate. A Parent keeps `life_stage = Adult`. `user_rule_assignments` holds the **one current Rule** of each user (PK `user_id`; if several Rules are allowed later, Q17, the key becomes `(user_id, rule_id)` in one migration);
+`user_rule_history` is the append-only record of every change. Rules are **not** Identity roles: Identity roles (`roles`) are security roles and are separate.
 
 ```mermaid
 erDiagram
-  AspNetUsers ||--o{ user_rule_assignments : "physical FK; one or several Rules is open (Q17)"
+  users ||--o| user_rule_assignments : "physical FK; one current Rule per user"
   rules ||--o{ user_rule_assignments : "physical FK"
-  AspNetUsers ||--o{ user_rule_history : "physical FK"
+  users ||--o{ user_rule_history : "physical FK"
   rules |o--o{ user_rule_history : "physical FK from_rule_id"
   rules ||--o{ user_rule_history : "physical FK to_rule_id"
   user_rule_history }o..o| Family_family_links : "logical -> family.family_links.id"
 
-  AspNetUsers {
-    uniqueidentifier Id PK
-    varchar(8) UserKind
+  users {
+    uniqueidentifier id PK
+    varchar(8) user_type
   }
   rules {
     smallint id PK
-    varchar(30) code UK "CHILD|TEEN|ADULT|PARENT|REGISTRATION_OFFICER"
+    varchar(30) code UK "Child|Teen|Adult|Parent|RegistrationOfficer"
     nvarchar(100) name_en
     nvarchar(100) name_ar "null; Arabic names not provided"
-    bit is_age_based "1 for Child, Teen, Adult"
-    bit is_staff "1 for REGISTRATION_OFFICER"
-    tinyint sort_order
+    varchar(8) user_type "External|Internal: whom the Rule is for"
+    tinyint age_from "null; CK_rules_age_range; null for Parent and RegistrationOfficer"
+    tinyint age_to "null; Adult uses 120 for no upper limit"
+    smallint sort_order
     bit is_active
   }
   user_rule_assignments {
-    uniqueidentifier user_id PK "FK AspNetUsers.Id"
-    smallint rule_id PK "FK rules.id"
+    uniqueidentifier user_id PK "FK users.id"
+    smallint rule_id FK "FK rules.id"
     datetime2(3) assigned_at
-    uniqueidentifier assigned_by "null; FK AspNetUsers.Id; null = system"
+    uniqueidentifier assigned_by_user_id FK "null; FK users.id; null = system"
   }
   user_rule_history {
     bigint id PK "identity"
@@ -169,7 +171,7 @@ erDiagram
     varchar(30) reason "Registered|DependentAdded|LastDependentUnlinked|AgeTransition|OfficerAssigned|OfficerRemoved"
     uniqueidentifier related_family_link_id "null; logical -> family.family_links.id"
     datetime2(3) changed_at
-    uniqueidentifier changed_by "null; FK AspNetUsers.Id; null = system"
+    uniqueidentifier changed_by_user_id FK "null; FK users.id; null = system"
   }
   Family_family_links {
     uniqueidentifier id PK "owned by Family"
@@ -180,78 +182,81 @@ erDiagram
 
 ## 3. Users & Identity: ASP.NET Core Identity tables and authentication
 
-Identity's standard tables: roles, claims, **external logins (Google and Apple, `AspNetUserLogins`)** and tokens. They are created by the Identity model and stay
-empty or unused until needed (no roles are defined by the requirements). **Social-only users have a null `PasswordHash`.** Password, lockout (`LockoutEnd`, `AccessFailedCount`)
+Identity's standard tables (renamed to snake_case, RESTRICT deletes): roles, claims, **external logins (Google and Apple, `user_logins`)** and tokens. Roles, claims and tokens stay
+empty or unused until needed (no roles are defined by the requirements). **Social-only users have a null `password_hash`.** Password, lockout (`lockout_end`, `access_failed_count`)
 and external logins are handled by Identity; the module adds email OTP, sessions, Quick Login and the login audit.
 
 ```mermaid
 erDiagram
-  AspNetUsers ||--o{ AspNetUserLogins : "physical FK; Google|Apple"
-  AspNetUsers ||--o{ AspNetUserRoles : "physical FK"
-  AspNetRoles ||--o{ AspNetUserRoles : "physical FK"
-  AspNetUsers ||--o{ AspNetUserClaims : "physical FK"
-  AspNetRoles ||--o{ AspNetRoleClaims : "physical FK"
-  AspNetUsers ||--o{ AspNetUserTokens : "physical FK"
+  users ||--o| user_logins : "physical FK; Google|Apple; one per account"
+  users ||--o{ user_roles : "physical FK"
+  roles ||--o{ user_roles : "physical FK"
+  users ||--o{ user_claims : "physical FK"
+  roles ||--o{ role_claims : "physical FK"
+  users ||--o{ user_tokens : "physical FK"
 
-  AspNetUsers {
-    uniqueidentifier Id PK
-    varchar(8) UserKind
+  users {
+    uniqueidentifier id PK
+    varchar(8) user_type
   }
-  AspNetRoles {
-    uniqueidentifier Id PK
-    nvarchar(256) Name "null; security role, not a business Rule"
-    nvarchar(256) NormalizedName UK "null"
-    nvarchar(max) ConcurrencyStamp "null"
+  roles {
+    uniqueidentifier id PK
+    nvarchar(256) name "null; security role, not a business Rule"
+    nvarchar(256) normalized_name UK "null; filtered unique (RoleNameIndex)"
+    nvarchar(max) concurrency_stamp "null"
   }
-  AspNetUserRoles {
-    uniqueidentifier UserId PK "FK AspNetUsers.Id"
-    uniqueidentifier RoleId PK "FK AspNetRoles.Id"
+  user_roles {
+    uniqueidentifier user_id PK "FK users.id"
+    uniqueidentifier role_id PK "FK roles.id"
   }
-  AspNetUserClaims {
-    int Id PK "identity"
-    uniqueidentifier UserId FK
-    nvarchar(max) ClaimType "null"
-    nvarchar(max) ClaimValue "null"
+  user_claims {
+    int id PK "identity"
+    uniqueidentifier user_id FK
+    nvarchar(max) claim_type "null"
+    nvarchar(max) claim_value "null"
   }
-  AspNetRoleClaims {
-    int Id PK "identity"
-    uniqueidentifier RoleId FK
-    nvarchar(max) ClaimType "null"
-    nvarchar(max) ClaimValue "null"
+  role_claims {
+    int id PK "identity"
+    uniqueidentifier role_id FK
+    nvarchar(max) claim_type "null"
+    nvarchar(max) claim_value "null"
   }
-  AspNetUserLogins {
-    nvarchar(128) LoginProvider PK "Google|Apple; UQ(UserId,LoginProvider)"
-    nvarchar(128) ProviderKey PK "the provider subject"
-    nvarchar(max) ProviderDisplayName "null"
-    uniqueidentifier UserId FK "UQ(UserId,LoginProvider)"
+  user_logins {
+    nvarchar(128) login_provider PK "CHECK Google|Apple"
+    nvarchar(128) provider_key PK "the provider subject"
+    nvarchar(max) provider_display_name "null"
+    uniqueidentifier user_id FK "UQ ux_user_logins_user_id: one social identity per account"
+    nvarchar(254) provider_email "the email the provider returned"
+    bit is_private_relay "Apple hidden relay address"
+    datetime2(3) created_at
+    datetime2(3) last_used_at "null"
   }
-  AspNetUserTokens {
-    uniqueidentifier UserId PK "FK AspNetUsers.Id"
-    nvarchar(128) LoginProvider PK
-    nvarchar(128) Name PK
-    nvarchar(max) Value "null"
+  user_tokens {
+    uniqueidentifier user_id PK "FK users.id"
+    nvarchar(128) login_provider PK
+    nvarchar(128) name PK
+    nvarchar(max) value "null"
   }
 ```
 
 ```mermaid
 erDiagram
-  AspNetUsers |o--o{ otp_challenges : "physical FK user_id"
-  AspNetUsers |o--o{ otp_challenges : "physical FK initiated_by_user_id"
-  AspNetUsers ||--o{ user_sessions : "physical FK"
-  AspNetUsers ||--o{ quick_login_registrations : "physical FK"
-  AspNetUsers |o--o{ login_audit : "physical FK"
+  users |o--o{ otp_challenges : "physical FK user_id"
+  users |o--o{ otp_challenges : "physical FK initiated_by_user_id"
+  users ||--o{ user_sessions : "physical FK"
+  users ||--o{ quick_login_registrations : "physical FK"
+  users |o--o{ login_audit : "physical FK"
 
-  AspNetUsers {
-    uniqueidentifier Id PK
-    varchar(8) UserKind
-    varchar(17) AccountStatus
-    bit IsActive
+  users {
+    uniqueidentifier id PK
+    varchar(8) user_type
+    varchar(17) account_status
+    bit is_active
   }
   otp_challenges {
     uniqueidentifier id PK
-    varchar(25) purpose "Registration|Login|PasswordReset|DependentVerification|EmailChange"
-    varchar(5) channel "Email (the only channel); CHECK = Email"
-    nvarchar(250) target_email "OTP is sent by email only"
+    varchar(25) purpose "Registration|Login|PasswordReset|DependentCreation|EmailChange"
+    nvarchar(254) target_email "OTP is sent by email only"
     uniqueidentifier user_id FK "null"
     uniqueidentifier initiated_by_user_id FK "null; the Parent"
     binary(32) code_hash "HMAC-SHA-256"
@@ -263,11 +268,12 @@ erDiagram
     datetime2(3) created_at
   }
   verification_lockouts {
-    varchar(25) purpose PK
-    varchar(100) scope_key PK "hash of email, or the Parent user id"
-    tinyint failed_count "default 0"
+    varchar(20) scope PK "OtpEmail|AddDependent"
+    varchar(64) scope_key PK "hex SHA-256 of the normalised email, or of the Parent user id"
+    tinyint failed_count
     datetime2(3) last_failed_at "null"
     datetime2(3) locked_until "null"
+    datetime2(3) updated_at
   }
   user_sessions {
     uniqueidentifier id PK
@@ -276,10 +282,10 @@ erDiagram
     varchar(100) device_id "null"
     binary(32) refresh_token_hash UK
     datetime2(3) issued_at
-    datetime2(3) last_used_at "null; informational only"
-    datetime2(3) expires_at "null = until explicit logout"
+    datetime2(3) last_used_at "basis of the sliding expiry"
+    datetime2(3) expires_at "last_used_at + session timeout (default one year); slides"
     datetime2(3) revoked_at "null"
-    varchar(30) revoked_reason "null; UserLogout|SystemRevoked"
+    varchar(30) revoked_reason "null; UserLogout|PasswordChanged|SystemRevoked"
   }
   quick_login_registrations {
     uniqueidentifier id PK
@@ -294,26 +300,29 @@ erDiagram
     bit is_enabled
     datetime2(3) enabled_at
     datetime2(3) last_used_at "null"
-    datetime2(3) disabled_at "null; DisabledAt"
-    varchar(25) disabled_reason "null; DisabledReason"
+    datetime2(3) revoked_at "null"
+    varchar(25) revoked_reason "null; UserDisabled|PasswordChanged|ReplacedByOtherUser|SystemRevoked"
   }
   login_audit {
     bigint id PK "identity"
     uniqueidentifier user_id FK "null"
     varchar(12) login_method "PasswordOtp|Google|Apple|QuickLogin"
-    varchar(25) outcome
+    varchar(30) outcome "Success|InvalidCredentials|InvalidOtp|Locked|Inactive|SocialEmailExists"
+    nvarchar(254) email_masked "null; s***@gmail.com"
+    varchar(6) client_type "Web|Mobile"
     varchar(100) device_id "null"
+    varchar(45) ip_address "null; stays empty until the logging policy (Q16)"
     datetime2(3) occurred_at
   }
 ```
 
-`verification_lockouts` has no foreign key on purpose: its key is a hash of an email address (registration, when no user exists yet) or a Parent's user id.
+`verification_lockouts` has no foreign key on purpose: its key is a hash of an email address (registration, when no user exists yet) or of a Parent's user id. All OTP purposes share one `OtpEmail` counter per email.
 
 ---
 
 ## 4. Family
 
-Schema `family`. Both user columns are **logical** references to `AspNetUsers.Id`.
+Schema `family`. All user columns are **logical** references to `users.users.id`.
 
 ```mermaid
 erDiagram
@@ -326,17 +335,18 @@ erDiagram
   }
   family_links {
     uniqueidentifier id PK
-    uniqueidentifier guardian_user_id "logical -> AspNetUsers.Id; CHECK <> dependent"
-    uniqueidentifier dependent_user_id "logical -> AspNetUsers.Id; filtered UQ(guardian,dependent) WHERE status = Active"
+    uniqueidentifier guardian_user_id "logical -> users.users.id; CHECK <> dependent"
+    uniqueidentifier dependent_user_id "logical -> users.users.id; filtered UQ(guardian,dependent) WHERE status = Active"
     varchar(8) status "Active|Unlinked"
     varchar(10) link_method "Created|QrScan|ManualCode"
     datetime2(3) linked_at
     datetime2(3) unlinked_at "null"
-    uniqueidentifier unlinked_by_user_id "null; logical -> AspNetUsers.Id"
+    uniqueidentifier unlinked_by_user_id "null; logical -> users.users.id"
+    varchar(20) unlink_reason "null; GuardianUnlinked|SelfUnlinked"
     datetime2(3) created_at
-    datetime2(3) updated_at "null"
-    uniqueidentifier created_by "null; logical"
-    uniqueidentifier updated_by "null; logical"
+    datetime2(3) updated_at
+    uniqueidentifier created_by_user_id "null; logical"
+    uniqueidentifier updated_by_user_id "null; logical"
     rowversion row_version
   }
 ```
@@ -347,10 +357,12 @@ No maximum number of guardians or dependents: there is no counter or cap anywher
 
 ## 5. Notifications
 
-Schema `notifications`. **One notification has many deliveries (1:N).** A delivery may have no notification (OTP and password emails).
+Schema `notifications`. **One notification has many deliveries (1:N).** A delivery may have no notification (OTP and password emails). `notification_templates` holds the behaviour of each message type (MSG001-MSG005).
 
 ```mermaid
 erDiagram
+  notification_templates ||--o{ notifications : "physical FK template_code"
+  notification_templates ||--o{ notification_deliveries : "physical FK template_code"
   notifications |o--o{ notification_deliveries : "physical FK, 1 : N (SET NULL)"
   UsersIdentity_users ||..o{ notifications : "logical: user_id"
   UsersIdentity_users |o..o{ notification_deliveries : "logical: user_id"
@@ -359,22 +371,32 @@ erDiagram
   UsersIdentity_users {
     uniqueidentifier id PK "owned by Users and Identity"
   }
+  notification_templates {
+    varchar(20) code PK "MSG001 ..."
+    varchar(12) category "Account|Security|Marketing|Newsletter"
+    bit shows_in_app
+    nvarchar(250) description "null"
+    bit is_active
+    datetime2(3) created_at
+    datetime2(3) updated_at
+  }
   notifications {
     bigint id PK "identity"
-    uniqueidentifier user_id "logical -> AspNetUsers.Id"
-    varchar(20) template_code
-    nvarchar(max) parameters_json "null; never secrets"
-    datetime2(3) created_at
+    uniqueidentifier user_id "logical -> users.users.id"
+    varchar(20) template_code FK
+    nvarchar(max) parameters_json "null; never secrets; CHECK ISJSON"
     bit is_read "default 0"
     datetime2(3) read_at "null"
+    datetime2(3) deleted_at "null; soft delete"
+    datetime2(3) created_at
   }
   notification_deliveries {
     bigint id PK "identity"
     bigint notification_id FK "null; SET NULL"
-    uniqueidentifier user_id "null; logical -> AspNetUsers.Id"
+    uniqueidentifier user_id "null; logical -> users.users.id"
+    varchar(20) template_code FK
     varchar(5) channel "Email|Sms|Push"
-    nvarchar(250) recipient "sensitive"
-    varchar(20) template_code
+    nvarchar(254) recipient_masked
     varbinary(max) payload_encrypted "null; ciphertext, cleared after send"
     varchar(8) status "Pending|Sent|Failed"
     tinyint attempt_count "default 0"
@@ -386,7 +408,7 @@ erDiagram
   }
   push_device_tokens {
     uniqueidentifier id PK "conditional table"
-    uniqueidentifier user_id "logical -> AspNetUsers.Id; UQ(user_id,device_id)"
+    uniqueidentifier user_id "logical -> users.users.id; UQ(user_id,device_id)"
     varchar(100) device_id
     varchar(7) platform "iOS|Android"
     nvarchar(500) token
@@ -410,9 +432,8 @@ erDiagram
     varchar(10) value_type "Int|Duration|Bool|String"
     nvarchar(500) description "null"
     datetime2(3) created_at
-    datetime2(3) updated_at "null"
-    uniqueidentifier created_by "null; logical"
-    uniqueidentifier updated_by "null; logical"
+    datetime2(3) updated_at
+    uniqueidentifier updated_by_user_id "null; logical -> users.users.id"
     rowversion row_version
   }
   country_calling_codes {
@@ -422,10 +443,10 @@ erDiagram
     varchar(5) calling_code "not unique (+1 shared)"
     tinyint min_length
     tinyint max_length
-    varchar(30) example "null"
-    bit is_default
+    varchar(20) example "null"
+    bit is_default "filtered UQ WHERE is_default = 1"
+    smallint sort_order
     bit is_active
-    tinyint sort_order
   }
 ```
 
@@ -433,11 +454,12 @@ erDiagram
 
 ## 7. Support
 
-Schema `support`. Details marked **Deferred** (ticket numbering format, statuses, title, guest data retention; Q15) are not decided here.
+Schema `support`. In Phase 1 tickets are only submitted; there is no staff workflow.
 
 ```mermaid
 erDiagram
   ticket_types ||--o{ support_tickets : "physical FK"
+  ticket_statuses ||--o{ support_tickets : "physical FK status_code"
   support_tickets ||--o{ ticket_attachments : "physical FK, cascade; max 5"
   UsersIdentity_users |o..o{ support_tickets : "logical: user_id (null for guests)"
 
@@ -449,25 +471,32 @@ erDiagram
     varchar(30) code UK
     nvarchar(100) name_en
     nvarchar(100) name_ar
-    tinyint sort_order
+    smallint sort_order
+    bit is_active
+  }
+  ticket_statuses {
+    varchar(30) code PK "Submitted"
+    nvarchar(100) name_en
+    nvarchar(100) name_ar
+    smallint sort_order
     bit is_active
   }
   support_tickets {
     uniqueidentifier id PK
-    int ticket_number UK "from a SEQUENCE; format Deferred"
+    int ticket_number UK "default NEXT VALUE FOR ticket_number_seq; CHECK 10000-99999"
     smallint ticket_type_id FK
-    uniqueidentifier user_id "null; logical -> AspNetUsers.Id"
-    nvarchar(250) first_name "contact snapshot"
+    varchar(30) status_code FK "default Submitted"
+    uniqueidentifier user_id "null; logical -> users.users.id"
+    nvarchar(250) first_name "contact snapshot; CHECK letters and spaces"
     nvarchar(250) last_name
-    nvarchar(250) email
-    varchar(5) mobile_country_code
+    nvarchar(254) email
+    smallint mobile_country_id "logical -> platform.country_calling_codes.id"
     varchar(15) mobile_national_number
-    nvarchar(100) title "null; Deferred"
+    nvarchar(100) title "null; Deferred (Q15)"
     nvarchar(2500) description
-    varchar(20) status "Deferred; value set undecided"
     datetime2(3) submitted_at
     datetime2(3) created_at
-    datetime2(3) updated_at "null"
+    datetime2(3) updated_at
     rowversion row_version
   }
   ticket_attachments {
@@ -475,6 +504,7 @@ erDiagram
     uniqueidentifier ticket_id FK "UQ(ticket_id,attachment_no), UQ(ticket_id,sha256)"
     tinyint attachment_no "CHECK 1-5"
     nvarchar(255) file_name
+    varchar(5) file_extension "CHECK jpg|jpeg|png|pdf|pptx|doc|docx"
     varchar(150) content_type
     int size_bytes "CHECK <= 3 MB"
     binary(32) sha256
@@ -487,7 +517,7 @@ erDiagram
 
 ## 8. CMS: exhibitions
 
-Schema `cms`. Local cache (read model) of the external CMS. Hierarchy and categories are **provisional** (Open): the requirements do not define them clearly.
+Schema `cms`. Local cache (read model) of the external CMS. Hierarchy and categories are **provisional** (Open): the requirements do not define them clearly. Every cache root table also carries `source_hash`, `source_updated_at` and `fetched_at` (see [db-table-reference.md](db-table-reference.md) section 5.0).
 
 ```mermaid
 erDiagram
@@ -502,7 +532,9 @@ erDiagram
     uniqueidentifier parent_id FK "null"
     varchar(8) node_type "Wing|Gallery|Cluster; provisional"
     smallint sort_order
+    varchar(64) source_hash
     bit is_published
+    datetime2(3) source_updated_at "null"
     datetime2(3) fetched_at
   }
   exhibition_node_translations {
@@ -514,16 +546,17 @@ erDiagram
     uniqueidentifier id PK
     varchar(100) source_id UK
     uniqueidentifier node_id FK "null"
-    varchar(7) category "null; Gallery|Garden; provisional"
+    varchar(7) category "null; provisional"
     nvarchar(500) image_url "null"
     nvarchar(500) video_url "null"
     date availability_from "null"
     date availability_to "null"
     bit is_trending
-    int trending_order "null"
+    int trending_order "null; filtered IX WHERE is_trending = 1"
     tinyint target_age_min "null; provisional"
     tinyint target_age_max "null; provisional"
     smallint sort_order
+    varchar(64) source_hash
     bit is_published
     datetime2(3) source_updated_at "null"
     datetime2(3) fetched_at
@@ -532,25 +565,26 @@ erDiagram
     uniqueidentifier exhibition_id PK "FK exhibitions.id"
     char(2) locale PK "ar|en"
     nvarchar(250) name
-    nvarchar(max) description
-    nvarchar(max) location
-    nvarchar(max) price
-    nvarchar(max) target_audience
-    nvarchar(max) duration
-    nvarchar(max) disclaimer
+    nvarchar(max) description "null"
+    nvarchar(max) location "null"
+    nvarchar(max) price "null"
+    nvarchar(max) target_audience "null"
+    nvarchar(max) duration "null"
+    nvarchar(max) disclaimer "null"
   }
 ```
 
 ---
 
-## 9. CMS: pages, updates, onboarding
+## 9. CMS: pages, updates, events, onboarding
 
-`onboarding_completions` is application data (UC012 BR03), not part of the cache.
+`onboarding_completions` is application data (UC012 BR03), not part of the cache. `events` and `event_translations` are **tentative** (the source system is not known yet, Q2).
 
 ```mermaid
 erDiagram
   update_categories ||--o{ updates : "physical FK"
   updates ||--o{ update_translations : "physical FK, cascade"
+  events ||--o{ event_translations : "physical FK, cascade"
   UsersIdentity_users |o..o{ onboarding_completions : "logical: user_id (null for guests)"
 
   UsersIdentity_users {
@@ -570,6 +604,10 @@ erDiagram
     varchar(100) source_id UK
     nvarchar(100) name_en
     nvarchar(100) name_ar
+    varchar(64) source_hash
+    bit is_published
+    datetime2(3) source_updated_at "null"
+    datetime2(3) fetched_at
   }
   updates {
     uniqueidentifier id PK
@@ -578,21 +616,42 @@ erDiagram
     smallint category_id FK
     nvarchar(500) image_url "null"
     datetime2(3) published_at
+    varchar(64) source_hash
     bit is_published
+    datetime2(3) source_updated_at "null"
     datetime2(3) fetched_at
   }
   update_translations {
     uniqueidentifier update_id PK "FK updates.id"
     char(2) locale PK "ar|en"
     nvarchar(250) title
-    nvarchar(max) brief
-    nvarchar(max) body
+    nvarchar(max) brief "null"
+    nvarchar(max) body "null"
+  }
+  events {
+    uniqueidentifier id PK "tentative"
+    varchar(50) source_system "UQ(source_system,source_id)"
+    varchar(100) source_id
+    datetime2(3) starts_at
+    datetime2(3) ends_at "null; type not fixed"
+    nvarchar(500) image_url "null; type not fixed"
+    nvarchar(max) raw_payload "null; CHECK ISJSON; type not fixed"
+    varchar(64) source_hash
+    bit is_published
+    datetime2(3) source_updated_at "null"
+    datetime2(3) fetched_at
+  }
+  event_translations {
+    uniqueidentifier event_id PK "FK events.id"
+    char(2) locale PK "ar|en"
+    nvarchar(250) title
+    nvarchar(max) description "null"
   }
   onboarding_completions {
     bigint id PK "identity"
-    uniqueidentifier user_id "null; logical -> AspNetUsers.Id"
+    uniqueidentifier user_id "null; logical -> users.users.id"
     varchar(100) device_id
-    varchar(7) platform "null"
+    varchar(7) platform "null; iOS|Android"
     datetime2(3) completed_at
   }
 ```

@@ -13,7 +13,7 @@ public sealed class GetMyProfileHandler(ICurrentUser current, IUserRepository us
     public async Task<Result<UserProfileDto>> HandleAsync(GetMyProfileQuery q, CancellationToken ct)
     {
         if (current.UserId is not { } userId) return IdentityErrors.Unauthenticated;
-        var user = await users.GetByIdAsync(userId, UserIncludes.Rules, ct);
+        var user = await users.GetByIdAsync(userId, UserIncludes.Rules | UserIncludes.Settings, ct);
         return user is null ? IdentityErrors.UserNotFound : user.ToProfile(await users.GetRulesAsync(ct));
     }
 }
@@ -27,7 +27,7 @@ public sealed class GetMySettingsHandler(ICurrentUser current, IUserRepository u
         if (current.UserId is not { } userId) return IdentityErrors.Unauthenticated;
         var user = await users.GetByIdAsync(userId, UserIncludes.Settings, ct);
         return user?.Settings is null ? IdentityErrors.UserNotFound
-            : new UserSettingsDto(user.Settings.Language.ToCode(), user.Settings.EmailNotificationsEnabled);
+            : new UserSettingsDto(user.Settings.Language.ToCode(), user.Settings.MarketingEmailsOptIn, user.Settings.NewsletterOptIn);
     }
 }
 
@@ -53,7 +53,7 @@ public sealed class GetMyRulesHandler(ICurrentUser current, IUserRepository user
     public async Task<Result<IReadOnlyList<RuleDto>>> HandleAsync(GetMyRulesQuery q, CancellationToken ct)
     {
         if (current.UserId is not { } userId) return IdentityErrors.Unauthenticated;
-        var user = await users.GetByIdAsync(userId, UserIncludes.Rules, ct);
+        var user = await users.GetByIdAsync(userId, UserIncludes.Rules | UserIncludes.Settings, ct);
         if (user is null) return IdentityErrors.UserNotFound;
         return Result.Success(user.ToProfile(await users.GetRulesAsync(ct)).Rules);
     }

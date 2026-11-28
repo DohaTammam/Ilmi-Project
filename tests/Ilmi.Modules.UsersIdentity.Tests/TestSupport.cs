@@ -110,6 +110,7 @@ public sealed class TestApp : IAsyncDisposable
         services.AddSingleton<ICurrentUser>(Current);
         services.AddSingleton<IIdentityEmailSender>(Email);
         services.AddSingleton<IExternalIdentityVerifier>(External);
+        services.AddSingleton<Ilmi.Modules.Platform.Contracts.Services.ICountryDirectory>(new FakeCountryDirectory());
         services.AddUsersIdentityApplication(Options);
         services.AddUsersIdentityInfrastructure(db.ConnectionString, new IdentityCryptoOptions
         {
@@ -146,8 +147,8 @@ public sealed class TestApp : IAsyncDisposable
     public static string NewMobile() => (_mobileSeed = (long.Parse(_mobileSeed) + 1).ToString());
 
     public RequestRegistrationCommand RegistrationForm(string? email = null, DateOnly? dob = null, string? mobile = null, List<short>? needs = null) =>
-        new("Sara", "Alharbi", email ?? NewEmail(), "+966", mobile ?? NewMobile(), dob ?? new DateOnly(1990, 5, 20), Gender.Female,
-            true, false, needs, "en", true);
+        new("Sara", "Alharbi", email ?? NewEmail(), (short)1, mobile ?? NewMobile(), dob ?? new DateOnly(1990, 5, 20), Gender.Female,
+            true, needs, "en", true);
 
     /// <summary>Registers through the real flow (form, emailed code, verification) and returns the new user's id and generated password.</summary>
     public async Task<(Guid UserId, string Email, string Password)> RegisterAsync(RequestRegistrationCommand? form = null)
@@ -171,4 +172,17 @@ public sealed class TestApp : IAsyncDisposable
     }
 
     public async ValueTask DisposeAsync() => await Root.DisposeAsync();
+}
+
+/// <summary>Stands in for the Platform module's country catalogue: country 1 is Saudi Arabia (+966, 9 digits), country 2 is a shared +1 code.</summary>
+public sealed class FakeCountryDirectory : Ilmi.Modules.Platform.Contracts.Services.ICountryDirectory
+{
+    public Task<Ilmi.Modules.Platform.Contracts.Dtos.CountryCallingCodeDto?> FindAsync(short countryId, CancellationToken ct = default) =>
+        Task.FromResult<Ilmi.Modules.Platform.Contracts.Dtos.CountryCallingCodeDto?>(countryId switch
+        {
+            1 => new(1, "+966", 9, 9, true),
+            2 => new(2, "+1", 10, 10, true),
+            3 => new(3, "+20", 10, 10, false),   // inactive
+            _ => null
+        });
 }

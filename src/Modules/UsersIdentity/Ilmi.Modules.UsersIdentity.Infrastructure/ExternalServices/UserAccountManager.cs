@@ -30,6 +30,7 @@ public sealed partial class UserAccountManager(
 
     public async Task<Result> CreateAsync(User user, string? password, CancellationToken ct)
     {
+        if (password is not null) user.RecordPasswordChanged(clock.GetUtcNow().UtcDateTime);
         var identity = ApplicationUser.From(user);       // carries the Domain user (and its profile, settings and Rules) into the same row
         try
         {
@@ -53,10 +54,22 @@ public sealed partial class UserAccountManager(
         foreach (var entry in db.ChangeTracker.Entries().Where(e => e.State == EntityState.Added).ToList()) entry.State = EntityState.Detached;
     }
 
-    public async Task<Result> AddExternalLoginAsync(User user, ExternalProvider provider, string subject, CancellationToken ct)
+    /// <summary>Adds the login row (with provider email and relay flag) to the unit of work; the caller saves it with the rest of the work.</summary>
+    public Task<Result> AddExternalLoginAsync(User user, ExternalProvider provider, string subject, string providerEmail, bool isPrivateRelay, CancellationToken ct)
     {
-        var result = await userManager.AddLoginAsync(await IdentityOf(user), new UserLoginInfo(provider.ToString(), subject, provider.ToString()));
-        return result.Succeeded ? Result.Success() : IdentityErrors.ExternalAlreadyRegistered;
+        db.Set<ApplicationUserLogin>().Add(new ApplicationUserLogin
+        {
+            LoginProvider = provider.ToString(), ProviderKey = subject, ProviderDisplayName = provider.ToString(), UserId = user.Id,
+            ProviderEmail = providerEmail.Trim(), IsPrivateRelay = isPrivateRelay, CreatedAt = clock.GetUtcNow().UtcDateTime
+        });
+        return Task.FromResult(Result.Success());
+    }
+
+    public async Task MarkExternalLoginUsedAsync(User user, ExternalProvider provider, CancellationToken ct)
+    {
+        var name = provider.ToString();
+        var login = await db.Set<ApplicationUserLogin>().FirstOrDefaultAsync(l => l.UserId == user.Id && l.LoginProvider == name, ct);
+        if (login is not null) login.LastUsedAt = clock.GetUtcNow().UtcDateTime;
     }
 
     public async Task<User?> FindByExternalLoginAsync(ExternalProvider provider, string subject, CancellationToken ct)
@@ -109,6 +122,7 @@ public sealed partial class UserAccountManager(
             var removed = await userManager.RemovePasswordAsync(identity);
             if (!removed.Succeeded) return Map(removed);
         }
+        user.RecordPasswordChanged(clock.GetUtcNow().UtcDateTime);
         var added = await userManager.AddPasswordAsync(identity, newPassword);
         if (!added.Succeeded) return Map(added);
         await ResetFailedPasswordsAsync(user, ct);

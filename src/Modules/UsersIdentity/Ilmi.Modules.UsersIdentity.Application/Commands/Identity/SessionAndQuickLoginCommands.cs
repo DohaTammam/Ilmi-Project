@@ -67,7 +67,7 @@ public sealed class RegisterQuickLoginHandler(
             var existing = await quickLogins.GetEnabledByDeviceAsync(registration.DeviceId, token);
             if (existing is not null)
             {
-                existing.Disable(existing.UserId == userId ? QuickLoginDisabledReason.UserDisabled : QuickLoginDisabledReason.OtherUserEnabled, now);
+                existing.Disable(existing.UserId == userId ? QuickLoginRevokedReason.UserDisabled : QuickLoginRevokedReason.ReplacedByOtherUser, now);
                 await uow.SaveChangesAsync(token);
             }
             quickLogins.Add(registration);
@@ -87,7 +87,7 @@ public sealed class DisableQuickLoginHandler(ICurrentUser current, IQuickLoginRe
         if (current.UserId is not { } userId) return IdentityErrors.Unauthenticated;
         var registration = await quickLogins.GetEnabledByDeviceAsync(c.DeviceId, ct);
         if (registration is null || registration.UserId != userId) return IdentityErrors.QuickLoginNotRegistered;
-        registration.Disable(QuickLoginDisabledReason.UserDisabled, clock.GetUtcNow().UtcDateTime);
+        registration.Disable(QuickLoginRevokedReason.UserDisabled, clock.GetUtcNow().UtcDateTime);
         await uow.SaveChangesAsync(ct);
         return Unit.Value;
     }
@@ -151,20 +151,20 @@ public sealed class QuickLoginHandler(
         var user = await users.GetByIdAsync(registration.UserId, UserIncludes.None, ct);
         if (!crypto.VerifySignature(registration.PublicKey, registration.KeyAlgorithm, signed, signature))
         {
-            audit.Add(LoginAudit.Record(registration.UserId, LoginMethod.QuickLogin, LoginOutcome.InvalidCredentials, deviceId, now));
+            audit.Add(LoginAudit.Record(registration.UserId, LoginMethod.QuickLogin, LoginOutcome.InvalidCredentials, ClientType.Mobile, deviceId, now));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.QuickLoginProofInvalid;
         }
         if (user is null || !user.CanSignIn)
         {
-            audit.Add(LoginAudit.Record(registration.UserId, LoginMethod.QuickLogin, LoginOutcome.AccountInactive, deviceId, now));
+            audit.Add(LoginAudit.Record(registration.UserId, LoginMethod.QuickLogin, LoginOutcome.Inactive, ClientType.Mobile, deviceId, now));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountInactive;
         }
 
         registration.MarkUsed(now);
         var session = sessions.Create(user.Id, ClientType.Mobile, deviceId);
-        audit.Add(LoginAudit.Record(user.Id, LoginMethod.QuickLogin, LoginOutcome.Success, deviceId, now));
+        audit.Add(LoginAudit.Record(user.Id, LoginMethod.QuickLogin, LoginOutcome.Success, ClientType.Mobile, deviceId, now));
         await uow.SaveChangesAsync(ct);
         return new SessionDto(session.SessionId, session.UserId, session.Token, session.IssuedAt, session.ExpiresAt);
     }

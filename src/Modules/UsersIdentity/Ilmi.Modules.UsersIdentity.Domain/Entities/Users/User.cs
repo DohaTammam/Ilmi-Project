@@ -6,43 +6,42 @@ using Ilmi.SharedKernel.Domain;
 namespace Ilmi.Modules.UsersIdentity.Domain.Entities;
 
 /// <summary>Data needed to create an External account (self registration or dependent).</summary>
+/// <param name="MobileCountryId">Id in platform.country_calling_codes (logical reference).</param>
+/// <param name="MobileCallingCode">The country's calling code, for example +966. Used to build the E.164 number; not stored on its own.</param>
+/// <param name="TermsAcceptedBy">The user themself (null) or the Parent who created the dependent.</param>
 public sealed record NewExternalUser(
-    string FirstName, string LastName, string Email, string MobileCountryCode, string MobileNationalNumber,
-    DateOnly DateOfBirth, Gender? Gender, bool ReceiveNewsletter, bool NotifyIlmiSpecialNeeds,
-    string QrCode, short? AvatarId, DateTime TermsAcceptedAt, Language Language);
+    string FirstName, string LastName, string Email, short MobileCountryId, string MobileCallingCode, string MobileNationalNumber,
+    DateOnly DateOfBirth, Gender? Gender, bool NewsletterOptIn, string QrCode, short? AvatarId,
+    string TermsVersion, DateTime TermsAcceptedAt, Language Language, Guid? TermsAcceptedBy = null, bool MarketingEmailsOptIn = false);
 
 /// <summary>
-/// The user account of the domain. It is a plain class: it knows nothing about ASP.NET Core Identity. The Infrastructure layer maps
-/// it onto the Identity users table (<c>AspNetUsers</c>), where it shares one row with Identity's own user entity (table splitting).
+/// The user account of the domain (users.users). It is a plain class: it knows nothing about ASP.NET Core Identity. The Infrastructure
+/// layer maps it onto the Identity users table (<c>users.users</c>), where it shares one row with Identity's own user entity (table splitting).
 /// Passwords, lockout and external logins are Identity concerns handled behind <c>IUserAccountManager</c>.
-/// UserKind, UserType and Rule are three separate concepts: UserKind = External/Internal, UserType = age band (External only),
-/// Rule = business category (UserRuleAssignment). AccountStatus (lifecycle) and IsActive (administrative access gate) are independent.
-/// The mobile number lives here, next to UserType, so that one database index can enforce its uniqueness across Internal and External users.
+/// UserType, LifeStage and Rule are three separate concepts: UserType = External/Internal (users.user_type), LifeStage = age group
+/// (External profile only), Rule = business category (UserRuleAssignment). AccountStatus (lifecycle) and IsActive (administrative gate) are independent.
+/// The mobile number is NOT here: External users keep it on their profile, Internal users on internal_users.
 /// </summary>
 public sealed class User : IAuditable
 {
-    private readonly List<UserAccessibilityNeed> _accessibilityNeeds = [];
-    private readonly List<UserRuleAssignment> _ruleAssignments = [];
     private readonly List<UserRuleHistory> _ruleHistory = [];
 
     private User() { }
 
     public Guid Id { get; private set; }
-    public UserKind UserKind { get; private set; }
+    public UserType UserType { get; private set; }
     public string FirstName { get; private set; } = "";
     public string LastName { get; private set; } = "";
     /// <summary>The login identifier (email only), as entered.</summary>
     public string Email { get; private set; } = "";
     public string NormalizedEmail { get; private set; } = "";
-    public string? MobileCountryCode { get; private set; }
-    public string? MobileNationalNumber { get; private set; }
-    /// <summary>Age classification: Child 6-12, Teen 13-16, Adult 17+. Null for Internal users. Not a Rule.</summary>
-    public UserType? UserType { get; private set; }
     public AccountStatus AccountStatus { get; private set; }
-    /// <summary>End of the 10-minute Pending Activation window. Nothing is decided about what happens after it expires.</summary>
-    public DateTime? PendingActivationExpiresAt { get; private set; }
+    /// <summary>Deadline of the PendingActivation window. Required while PendingActivation, null otherwise.</summary>
+    public DateTime? ActivationExpiresAt { get; private set; }
     /// <summary>Administrative access gate. Separate from <see cref="AccountStatus"/>.</summary>
     public bool IsActive { get; private set; } = true;
+    /// <summary>When the password was last set. Null for social-only accounts.</summary>
+    public DateTime? PasswordChangedAt { get; private set; }
 
     public DateTime CreatedAt { get; set; }
     public Guid? CreatedBy { get; set; }
@@ -54,20 +53,21 @@ public sealed class User : IAuditable
     public ExternalUser? ExternalUser { get; private set; }
     public InternalUser? InternalUser { get; private set; }
     public UserSettings? Settings { get; private set; }
-    public IReadOnlyCollection<UserAccessibilityNeed> AccessibilityNeeds => _accessibilityNeeds;
-    public IReadOnlyCollection<UserRuleAssignment> RuleAssignments => _ruleAssignments;
+    /// <summary>The one current Rule (users.user_rule_assignments is keyed by user_id).</summary>
+    public UserRuleAssignment? CurrentRule { get; private set; }
+    public IReadOnlyCollection<UserRuleAssignment> RuleAssignments => CurrentRule is null ? [] : [CurrentRule];
     public IReadOnlyCollection<UserRuleHistory> RuleHistory => _ruleHistory;
 
     // ---- read-only views of the profile tables (not mapped)
+    public IReadOnlyCollection<UserAccessibilityNeed> AccessibilityNeeds => ExternalUser?.AccessibilityNeeds ?? [];
     public DateOnly? DateOfBirth => ExternalUser?.DateOfBirth ?? InternalUser?.DateOfBirth;
     public Gender? Gender => ExternalUser?.Gender;
+    public LifeStage? LifeStage => ExternalUser?.LifeStage;
     public string? QrCode => ExternalUser?.QrCode;
-    public short? AvatarId => ExternalUser?.AvatarId;
-    public bool ReceiveNewsletter => ExternalUser?.ReceiveNewsletter ?? false;
-    public bool NotifyIlmiSpecialNeeds => ExternalUser?.NotifyIlmiSpecialNeeds ?? false;
-    public DateTime? TermsAcceptedAt => ExternalUser?.TermsAcceptedAt;
+    public short? AvatarId => ExternalUser?.AvatarId ?? InternalUser?.AvatarId;
+    public string? MobileE164 => ExternalUser?.MobileE164 ?? InternalUser?.MobilePhone;
 
-    public bool IsExternal => UserKind == UserKind.External;
+    public bool IsExternal => UserType == UserType.External;
 
     /// <summary>A user may sign in only when the administrative gate is open AND the lifecycle status is Active.</summary>
     public bool CanSignIn => IsActive && AccountStatus == AccountStatus.Active;
@@ -78,52 +78,44 @@ public sealed class User : IAuditable
         if (!IsName(d.FirstName)) return UserErrors.FirstNameRequired;
         if (!IsName(d.LastName)) return UserErrors.LastNameRequired;
         if (!EmailAddress.IsValid(d.Email)) return UserErrors.EmailInvalid;
-        if (!IsMobile(d.MobileCountryCode, d.MobileNationalNumber)) return UserErrors.MobileInvalid;
+        if (!IsMobile(d.MobileCallingCode, d.MobileNationalNumber)) return UserErrors.MobileInvalid;
         if (d.DateOfBirth > today) return UserErrors.DateOfBirthInvalid;
-        var type = AgeBands.Classify(d.DateOfBirth, today);
-        if (type is null) return UserErrors.BelowMinimumAge;
+        var stage = AgeBands.Classify(d.DateOfBirth, today);
+        if (stage is null) return UserErrors.BelowMinimumAge;
         if (!Domain.ValueObjects.QrCode.IsValid(d.QrCode)) return UserErrors.QrCodeInvalid;
 
-        var user = NewAccount(UserKind.External, d.FirstName, d.LastName, d.Email, now);
-        user.MobileCountryCode = d.MobileCountryCode.Trim();
-        user.MobileNationalNumber = d.MobileNationalNumber.Trim();
-        user.UserType = type;
+        var user = NewAccount(UserType.External, d.FirstName, d.LastName, d.Email, now);
         user.AccountStatus = pendingActivationWindow is null ? AccountStatus.Active : AccountStatus.PendingActivation;
-        user.PendingActivationExpiresAt = pendingActivationWindow is null ? null : now + pendingActivationWindow.Value;
-        user.ExternalUser = ExternalUser.Create(user.Id, d.DateOfBirth, d.Gender, d.QrCode, d.AvatarId, d.ReceiveNewsletter,
-            d.NotifyIlmiSpecialNeeds, d.TermsAcceptedAt);
-        user.Settings = UserSettings.CreateDefault(user.Id, d.Language, now);
-        user.AssignRule(RuleIds.ForUserType(type.Value), RuleChangeReason.Registered, now, null, null);
+        user.ActivationExpiresAt = pendingActivationWindow is null ? null : now + pendingActivationWindow.Value;
+        user.ExternalUser = ExternalUser.Create(user.Id, d, stage.Value, d.MobileCallingCode.Trim() + d.MobileNationalNumber.Trim(), now);
+        user.Settings = UserSettings.CreateDefault(user.Id, d.Language, now, d.NewsletterOptIn, d.MarketingEmailsOptIn);
+        user.AssignRule(RuleIds.ForLifeStage(stage.Value), RuleChangeReason.Registered, now, null, null);
         return user;
     }
 
     /// <summary>
-    /// Internal accounts have no age classification. Their optional contact data is the mobile number (on the shared account, so it is
-    /// unique across Internal and External users) and the date of birth (internal profile). Employee attributes are not defined by the
-    /// requirements and are not invented.
+    /// Internal accounts have no life stage. Their optional staff-specific data (E.164 mobile phone, avatar, date of birth) goes to
+    /// <c>internal_users</c>; name, email, password and status stay on the shared account.
     /// </summary>
     public static Result<User> CreateInternal(string firstName, string lastName, string email, Language language, DateTime now,
-        string? mobileCountryCode = null, string? mobileNationalNumber = null, DateOnly? dateOfBirth = null)
+        string? mobilePhone = null, DateOnly? dateOfBirth = null, short? avatarId = null)
     {
         if (!IsName(firstName)) return UserErrors.FirstNameRequired;
         if (!IsName(lastName)) return UserErrors.LastNameRequired;
         if (!EmailAddress.IsValid(email)) return UserErrors.EmailInvalid;
-        var hasMobile = mobileCountryCode is not null || mobileNationalNumber is not null;
-        if (hasMobile && !IsMobile(mobileCountryCode, mobileNationalNumber)) return UserErrors.MobileInvalid;
+        if (mobilePhone is not null && !IsE164(mobilePhone)) return UserErrors.MobileInvalid;
 
-        var user = NewAccount(UserKind.Internal, firstName, lastName, email, now);
-        user.MobileCountryCode = mobileCountryCode?.Trim();
-        user.MobileNationalNumber = mobileNationalNumber?.Trim();
+        var user = NewAccount(UserType.Internal, firstName, lastName, email, now);
         user.AccountStatus = AccountStatus.Active;
-        user.InternalUser = InternalUser.Create(user.Id, dateOfBirth);
+        user.InternalUser = InternalUser.Create(user.Id, mobilePhone?.Trim(), avatarId, dateOfBirth, now);
         user.Settings = UserSettings.CreateDefault(user.Id, language, now);
         return user;
     }
 
-    private static User NewAccount(UserKind kind, string firstName, string lastName, string email, DateTime now) => new()
+    private static User NewAccount(UserType type, string firstName, string lastName, string email, DateTime now) => new()
     {
         Id = SequentialGuid.Create(),
-        UserKind = kind,
+        UserType = type,
         FirstName = firstName.Trim(),
         LastName = lastName.Trim(),
         Email = email.Trim(),
@@ -142,33 +134,34 @@ public sealed class User : IAuditable
         return Result.Success();
     }
 
-    public Result UpdateExternalProfile(string firstName, string lastName, Gender? gender, short? avatarId, bool receiveNewsletter, bool notifyIlmiSpecialNeeds)
+    public Result UpdateExternalProfile(string firstName, string lastName, Gender? gender, short? avatarId)
     {
         if (ExternalUser is null) return UserErrors.ExternalOnly;
         var renamed = Rename(firstName, lastName);
         if (renamed.IsFailure) return renamed;
-        ExternalUser.UpdatePreferences(gender, avatarId, receiveNewsletter, notifyIlmiSpecialNeeds);
+        ExternalUser.UpdatePreferences(gender, avatarId);
         return Result.Success();
     }
 
     public Result ReplaceAccessibilityNeeds(IReadOnlyCollection<short> disabilityTypeIds, DateTime now)
     {
-        if (!IsExternal) return UserErrors.ExternalOnly;
+        if (ExternalUser is null) return UserErrors.ExternalOnly;
         if (disabilityTypeIds.Distinct().Count() != disabilityTypeIds.Count) return UserErrors.DuplicateDisabilityType;
-        _accessibilityNeeds.RemoveAll(n => !disabilityTypeIds.Contains(n.DisabilityTypeId));
-        foreach (var id in disabilityTypeIds.Where(id => _accessibilityNeeds.All(n => n.DisabilityTypeId != id)))
-            _accessibilityNeeds.Add(new UserAccessibilityNeed(Id, id, now));
+        ExternalUser.ReplaceNeeds(disabilityTypeIds, now);
         return Result.Success();
     }
+
+    /// <summary>Records that the password was (re)set. Called by the account manager.</summary>
+    public void RecordPasswordChanged(DateTime now) => PasswordChangedAt = now;
 
     // ---------------------------------------------------------------- lifecycle (only transitions the SRS defines)
     /// <summary>PendingActivation -> Active, within the activation window.</summary>
     public Result ActivatePendingAccount(DateTime now)
     {
         if (AccountStatus != AccountStatus.PendingActivation) return UserErrors.NotPendingActivation;
-        if (PendingActivationExpiresAt is { } expires && now > expires) return UserErrors.ActivationExpired;
+        if (ActivationExpiresAt is { } expires && now > expires) return UserErrors.ActivationExpired;
         AccountStatus = AccountStatus.Active;
-        PendingActivationExpiresAt = null;
+        ActivationExpiresAt = null;
         return Result.Success();
     }
 
@@ -176,37 +169,42 @@ public sealed class User : IAuditable
     public void Deactivate()
     {
         AccountStatus = AccountStatus.Deactivated;
-        PendingActivationExpiresAt = null;
+        ActivationExpiresAt = null;
     }
 
     public void SetAdministrativeAccess(bool isActive) => IsActive = isActive;
 
-    // ---------------------------------------------------------------- Rules (separate from UserType and from security roles)
+    // ---------------------------------------------------------------- Rules (one CURRENT Rule per user; every change is recorded)
     public Result AssignRule(short ruleId, RuleChangeReason reason, DateTime now, Guid? changedBy, Guid? relatedFamilyLinkId)
     {
-        if (_ruleAssignments.Any(a => a.RuleId == ruleId)) return UserErrors.RuleAlreadyAssigned;
-        _ruleAssignments.Add(new UserRuleAssignment(Id, ruleId, now, changedBy));
+        if (CurrentRule is not null) return UserErrors.RuleAlreadyAssigned;
+        CurrentRule = new UserRuleAssignment(Id, ruleId, now, changedBy);
         _ruleHistory.Add(UserRuleHistory.Record(Id, null, ruleId, reason, now, changedBy, relatedFamilyLinkId));
         return Result.Success();
     }
 
-    /// <summary>Swaps one assigned Rule for another and records the change. It does not assume the user holds only one Rule.</summary>
+    /// <summary>Swaps the current Rule for another and records the change.</summary>
     public Result ReplaceRule(short fromRuleId, short toRuleId, RuleChangeReason reason, DateTime now, Guid? changedBy, Guid? relatedFamilyLinkId)
     {
-        var current = _ruleAssignments.FirstOrDefault(a => a.RuleId == fromRuleId);
+        var current = CurrentRule is { } c && c.RuleId == fromRuleId ? c : null;
         if (current is null) return UserErrors.RuleNotAssigned;
-        if (_ruleAssignments.Any(a => a.RuleId == toRuleId)) return UserErrors.RuleAlreadyAssigned;
-        _ruleAssignments.Remove(current);
-        _ruleAssignments.Add(new UserRuleAssignment(Id, toRuleId, now, changedBy));
+        if (fromRuleId == toRuleId) return UserErrors.RuleAlreadyAssigned;
+        current.Reassign(toRuleId, now, changedBy);
         _ruleHistory.Add(UserRuleHistory.Record(Id, fromRuleId, toRuleId, reason, now, changedBy, relatedFamilyLinkId));
         return Result.Success();
     }
 
-    public bool HasRule(short ruleId) => _ruleAssignments.Any(a => a.RuleId == ruleId);
+    public bool HasRule(short ruleId) => CurrentRule?.RuleId == ruleId;
 
-    private static bool IsName(string? value) => !string.IsNullOrWhiteSpace(value) && value.Trim().Length <= 250;
+    /// <summary>Arabic or English letters and spaces only (G13), at most 250 characters.</summary>
+    private static bool IsName(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Trim().Length <= 250 &&
+        value.Trim().All(c => c == ' ' || (c is >= 'A' and <= 'Z') || (c is >= 'a' and <= 'z') || (c is >= 'ء' and <= 'ي'));
 
-    private static bool IsMobile(string? code, string? number) =>
-        code is { Length: >= 2 and <= 5 } && code[0] == '+' && code.Skip(1).All(char.IsAsciiDigit) &&
-        number is { Length: >= 4 and <= 15 } && number.All(char.IsAsciiDigit);
+    private static bool IsMobile(string? callingCode, string? number) =>
+        callingCode is { Length: >= 2 and <= 5 } && callingCode[0] == '+' && callingCode.Skip(1).All(char.IsAsciiDigit) &&
+        number is { Length: >= 4 and <= 15 } && number.All(char.IsAsciiDigit) && callingCode.Length - 1 + number.Length <= 15;
+
+    private static bool IsE164(string? value) =>
+        value is { Length: >= 5 and <= 16 } && value[0] == '+' && value.Skip(1).All(char.IsAsciiDigit);
 }

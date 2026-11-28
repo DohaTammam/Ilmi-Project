@@ -10,7 +10,7 @@ namespace Ilmi.Modules.UsersIdentity.Application.Commands.Users;
 
 // ============================================================ profile (UC007). Email, mobile and date of birth are not editable here:
 // the email-change and mobile-change flows are not defined by the requirements.
-public sealed record UpdateMyProfileCommand(string FirstName, string LastName, Gender? Gender, short? AvatarId, bool ReceiveNewsletter, bool NotifyIlmiSpecialNeeds)
+public sealed record UpdateMyProfileCommand(string FirstName, string LastName, Gender? Gender, short? AvatarId)
     : ICommand<UserProfileDto>;
 
 public sealed class UpdateMyProfileValidator : AbstractValidator<UpdateMyProfileCommand>
@@ -31,14 +31,14 @@ public sealed class UpdateMyProfileHandler(
     {
         if (current.UserId is not { } userId) return IdentityErrors.Unauthenticated;
         if (await validator.CheckAsync(c, ct) is { } invalid) return invalid;
-        var user = await users.GetByIdAsync(userId, UserIncludes.Rules, ct);
+        var user = await users.GetByIdAsync(userId, UserIncludes.Rules | UserIncludes.Settings, ct);
         if (user is null) return IdentityErrors.UserNotFound;
         if (c.AvatarId is { } avatar && !await users.AvatarExistsAsync(avatar, ct)) return IdentityErrors.UnknownAvatar;
 
         // Internal accounts carry names only; the other fields belong to External users.
         var changed = user.IsExternal
-            ? user.UpdateExternalProfile(c.FirstName, c.LastName, c.Gender, c.AvatarId, c.ReceiveNewsletter, c.NotifyIlmiSpecialNeeds)
-            : c.Gender is null && c.AvatarId is null && !c.ReceiveNewsletter && !c.NotifyIlmiSpecialNeeds
+            ? user.UpdateExternalProfile(c.FirstName, c.LastName, c.Gender, c.AvatarId)
+            : c.Gender is null && c.AvatarId is null
                 ? user.Rename(c.FirstName, c.LastName)
                 : Domain.UserErrors.ExternalOnly;
         if (changed.IsFailure) return changed.Error!;
@@ -47,8 +47,8 @@ public sealed class UpdateMyProfileHandler(
     }
 }
 
-// ============================================================ settings: language and email notifications (no accessibility mode)
-public sealed record UpdateMySettingsCommand(string Language, bool EmailNotificationsEnabled) : ICommand<UserSettingsDto>;
+// ============================================================ settings: language and email consents (no accessibility mode)
+public sealed record UpdateMySettingsCommand(string Language, bool MarketingEmailsOptIn, bool NewsletterOptIn) : ICommand<UserSettingsDto>;
 
 public sealed class UpdateMySettingsValidator : AbstractValidator<UpdateMySettingsCommand>
 {
@@ -67,9 +67,9 @@ public sealed class UpdateMySettingsHandler(
         var user = await users.GetByIdAsync(userId, UserIncludes.Settings, ct);
         if (user?.Settings is null) return IdentityErrors.UserNotFound;
         Mapping.TryParseLanguage(c.Language, out var language);
-        user.Settings.Update(language, c.EmailNotificationsEnabled);
+        user.Settings.Update(language, c.MarketingEmailsOptIn, c.NewsletterOptIn);
         await uow.SaveChangesAsync(ct);
-        return new UserSettingsDto(user.Settings.Language.ToCode(), user.Settings.EmailNotificationsEnabled);
+        return new UserSettingsDto(user.Settings.Language.ToCode(), user.Settings.MarketingEmailsOptIn, user.Settings.NewsletterOptIn);
     }
 }
 
@@ -125,7 +125,7 @@ public sealed class DeactivateAccountHandler(IUserRepository users, SessionServi
         if (user is null) return IdentityErrors.UserNotFound;
         user.Deactivate();
         await sessions.RevokeAllForUserAsync(user.Id, SessionRevokedReason.SystemRevoked, ct);
-        await quickLogin.DisableAllForUserAsync(user.Id, QuickLoginDisabledReason.AccountDeactivated, ct);
+        await quickLogin.DisableAllForUserAsync(user.Id, QuickLoginRevokedReason.SystemRevoked, ct);
         await uow.SaveChangesAsync(ct);
         return Unit.Value;
     }

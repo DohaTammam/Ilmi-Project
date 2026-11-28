@@ -24,6 +24,13 @@ public sealed class IdentitySecurityOptions
     public int? AddDependentMaxFailedAttempts { get; set; }
     /// <summary>Lifetime of a Quick Login challenge. Not specified by the requirements; short by design.</summary>
     public int QuickLoginChallengeSeconds { get; set; } = 60;
+    /// <summary>Sliding session lifetimes (platform settings session.web_timeout_seconds / session.mobile_timeout_seconds). Default: one year.</summary>
+    public int SessionWebTimeoutSeconds { get; set; } = 31536000;
+    public int SessionMobileTimeoutSeconds { get; set; } = 31536000;
+    /// <summary>Version of the terms and conditions the user accepts at registration (G15).</summary>
+    public string TermsVersion { get; set; } = "1.0";
 
     public TimeSpan OtpLifetime => TimeSpan.FromSeconds(OtpExpirySeconds);
+    public TimeSpan SessionTimeout(Domain.Enums.ClientType client) =>
+        TimeSpan.FromSeconds(client == Domain.Enums.ClientType.Web ? SessionWebTimeoutSeconds : SessionMobileTimeoutSeconds);
 }

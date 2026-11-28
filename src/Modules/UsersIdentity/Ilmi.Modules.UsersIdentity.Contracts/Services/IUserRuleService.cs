@@ -5,7 +5,7 @@ namespace Ilmi.Modules.UsersIdentity.Contracts.Services;
 /// <summary>
 /// Integration boundary for the Family module. Family decides WHEN a user becomes a Parent or returns to Adult
 /// (after a dependent is linked, or the last active dependent is unlinked); this module owns HOW the Rule changes.
-/// UserType never changes here: a Parent stays an Adult.
+/// LifeStage never changes here: a Parent stays an Adult.
 /// </summary>
 public interface IUserRuleService
 {

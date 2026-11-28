@@ -61,12 +61,12 @@ Platform is the only module with no outgoing module dependency. Accessibility mo
 
 | Module | Schema | Owns | SRS |
 |---|---|---|---|
-| Users & Identity | `users` | **implemented on ASP.NET Core Identity**: `AspNetUsers` (main users table) with `external_users` / `internal_users`, Identity roles/claims/logins, Rules, special needs, user settings, OTP, sessions, Quick Login, login audit | UC002-UC008 |
+| Users & Identity | `users` | **implemented on ASP.NET Core Identity**: `users` (main users table, Identity's `AspNetUsers` renamed) with `external_user_profiles` / `internal_users`, Identity roles/claims/logins (`roles`, `user_roles`, `role_claims`, `user_claims`, `user_logins`, `user_tokens`), Rules, special needs, user settings, OTP, sessions, Quick Login, login audit (21 tables) | UC002-UC008 |
 | Family | `family` | family_links, Rule-transition triggers | UC013-UC017 |
-| Notifications | `notifications` | in-app notifications, delivery outbox, push tokens | UC020, section 4 |
-| Platform | `platform` | system_settings, country_calling_codes | configuration, GSR017 |
-| Support | `support` | ticket types, tickets, attachments | UC019 |
-| Cms | `cms` | local cache of the external CMS, onboarding completions | UC009-UC012, UC018 |
+| Notifications | `notifications` | notification templates, in-app notifications, delivery outbox, push tokens | UC020, section 4 |
+| Platform | `platform` | system_settings, country_calling_codes (`ICountryDirectory` contract) | configuration, GSR017 |
+| Support | `support` | ticket types, ticket statuses, tickets, attachments | UC019 |
+| Cms | `cms` | local cache of the external CMS (pages, exhibitions, updates, tentative events), onboarding completions | UC009-UC012, UC018 |
 
 ## 3. Layer dependency rules (enforced by the architecture tests)
 

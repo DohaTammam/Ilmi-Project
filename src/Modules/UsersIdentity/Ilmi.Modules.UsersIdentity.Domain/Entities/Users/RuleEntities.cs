@@ -3,7 +3,7 @@ using Ilmi.SharedKernel.Domain;
 
 namespace Ilmi.Modules.UsersIdentity.Domain.Entities;
 
-/// <summary>Junction: a user's declared special need. Composite key (UserId, DisabilityTypeId).</summary>
+/// <summary>users.user_accessibility_needs: a declared special need. Composite key (UserId, DisabilityTypeId); belongs to the External profile.</summary>
 public sealed class UserAccessibilityNeed
 {
     private UserAccessibilityNeed() { }
@@ -19,8 +19,8 @@ public sealed class UserAccessibilityNeed
 }
 
 /// <summary>
-/// A Rule currently assigned to a user. Primary key (UserId, RuleId) prevents assigning the same Rule twice.
-/// Whether a user may hold several Rules at once is an OPEN business decision: the model neither forbids nor requires it.
+/// The CURRENT Rule of a user: users.user_rule_assignments has primary key <c>user_id</c>, so a user has exactly one current Rule.
+/// If several Rules are ever allowed (Q17) the key becomes (user_id, rule_id) in one migration.
 /// </summary>
 public sealed class UserRuleAssignment
 {
@@ -36,6 +36,11 @@ public sealed class UserRuleAssignment
     public DateTime AssignedAt { get; private set; }
     /// <summary>Null when the system made the assignment.</summary>
     public Guid? AssignedBy { get; private set; }
+
+    internal void Reassign(short ruleId, DateTime at, Guid? by)
+    {
+        RuleId = ruleId; AssignedAt = at; AssignedBy = by;
+    }
 }
 
 /// <summary>Append-only record of every Rule change.</summary>

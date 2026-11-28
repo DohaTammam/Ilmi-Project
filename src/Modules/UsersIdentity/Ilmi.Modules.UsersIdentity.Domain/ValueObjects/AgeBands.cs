@@ -17,11 +17,11 @@ public static class AgeBands
     }
 
     /// <summary>Returns null when the person is younger than the minimum account age.</summary>
-    public static UserType? Classify(DateOnly dateOfBirth, DateOnly today)
+    public static LifeStage? Classify(DateOnly dateOfBirth, DateOnly today)
     {
         var age = AgeInYears(dateOfBirth, today);
         if (age < MinimumAccountAge) return null;
-        if (age < TeenFromAge) return UserType.Child;
-        return age < AdultFromAge ? UserType.Teen : UserType.Adult;
+        if (age < TeenFromAge) return LifeStage.Child;
+        return age < AdultFromAge ? LifeStage.Teen : LifeStage.Adult;
     }
 }

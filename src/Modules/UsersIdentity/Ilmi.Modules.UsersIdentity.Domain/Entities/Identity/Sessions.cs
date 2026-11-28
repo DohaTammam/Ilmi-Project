@@ -5,8 +5,8 @@ using Ilmi.SharedKernel.Domain;
 namespace Ilmi.Modules.UsersIdentity.Domain.Entities;
 
 /// <summary>
-/// A revocable server-side session. Only a hash of the token is stored. A Web session stays active until it is
-/// explicitly revoked (logout): there is NO inactivity timeout. <see cref="ExpiresAt"/> is null unless a limit is ever defined.
+/// A revocable server-side session. Only a hash of the refresh token is stored. The session slides: every use moves
+/// <see cref="ExpiresAt"/> forward to <c>last_used_at + timeout</c> (session.web_timeout_seconds / session.mobile_timeout_seconds, default one year).
 /// </summary>
 public sealed class UserSession
 {
@@ -18,16 +18,16 @@ public sealed class UserSession
     public string? DeviceId { get; private set; }
     public byte[] RefreshTokenHash { get; private set; } = [];
     public DateTime IssuedAt { get; private set; }
-    /// <summary>Informational only. Never used to expire a session.</summary>
-    public DateTime? LastUsedAt { get; private set; }
-    public DateTime? ExpiresAt { get; private set; }
+    /// <summary>Last refresh; the basis of the sliding expiry.</summary>
+    public DateTime LastUsedAt { get; private set; }
+    public DateTime ExpiresAt { get; private set; }
     public DateTime? RevokedAt { get; private set; }
     public SessionRevokedReason? RevokedReason { get; private set; }
 
-    public static UserSession Create(Guid userId, ClientType clientType, string? deviceId, byte[] tokenHash, DateTime now) =>
-        new() { Id = SequentialGuid.Create(), UserId = userId, ClientType = clientType, DeviceId = deviceId, RefreshTokenHash = tokenHash, IssuedAt = now };
+    public static UserSession Create(Guid userId, ClientType clientType, string? deviceId, byte[] tokenHash, DateTime now, TimeSpan timeout) =>
+        new() { Id = SequentialGuid.Create(), UserId = userId, ClientType = clientType, DeviceId = deviceId, RefreshTokenHash = tokenHash, IssuedAt = now, LastUsedAt = now, ExpiresAt = now + timeout };
 
-    public bool IsActive(DateTime now) => RevokedAt is null && (ExpiresAt is null || ExpiresAt > now);
+    public bool IsActive(DateTime now) => RevokedAt is null && ExpiresAt > now;
 
     /// <summary>Idempotent: revoking a revoked session keeps the original reason and time.</summary>
     public void Revoke(SessionRevokedReason reason, DateTime now)
@@ -37,7 +37,8 @@ public sealed class UserSession
         RevokedReason = reason;
     }
 
-    public void Touch(DateTime now) => LastUsedAt = now;
+    /// <summary>Sliding expiry: a use moves the expiry forward.</summary>
+    public void Touch(DateTime now, TimeSpan timeout) { LastUsedAt = now; ExpiresAt = now + timeout; }
 }
 
 public static class KeyAlgorithms
@@ -68,8 +69,8 @@ public sealed class QuickLoginRegistration
     public bool IsEnabled { get; private set; }
     public DateTime EnabledAt { get; private set; }
     public DateTime? LastUsedAt { get; private set; }
-    public DateTime? DisabledAt { get; private set; }
-    public QuickLoginDisabledReason? DisabledReason { get; private set; }
+    public DateTime? RevokedAt { get; private set; }
+    public QuickLoginRevokedReason? RevokedReason { get; private set; }
 
     public static QuickLoginRegistration Register(Guid userId, string deviceId, DevicePlatform platform, byte[] publicKey, string keyAlgorithm, DateTime now) => new()
     {
@@ -77,12 +78,12 @@ public sealed class QuickLoginRegistration
         KeyAlgorithm = keyAlgorithm, KeyFingerprint = SHA256.HashData(publicKey), IsEnabled = true, EnabledAt = now
     };
 
-    public void Disable(QuickLoginDisabledReason reason, DateTime now)
+    public void Disable(QuickLoginRevokedReason reason, DateTime now)
     {
         if (!IsEnabled) return;
         IsEnabled = false;
-        DisabledAt = now;
-        DisabledReason = reason;
+        RevokedAt = now;
+        RevokedReason = reason;
         ChallengeNonce = null;
         ChallengeExpiresAt = null;
     }
@@ -97,7 +98,10 @@ public sealed class QuickLoginRegistration
     public void MarkUsed(DateTime now) => LastUsedAt = now;
 }
 
-/// <summary>Append-only login log. No IP address or user agent is stored (logging policy is deferred).</summary>
+/// <summary>
+/// Append-only login log. The email is stored masked (s***@gmail.com). The IP address column exists but stays empty until the
+/// logging policy (Q16) says whether it may be stored.
+/// </summary>
 public sealed class LoginAudit : IAppendOnly
 {
     private LoginAudit() { }
@@ -106,9 +110,23 @@ public sealed class LoginAudit : IAppendOnly
     public Guid? UserId { get; private set; }
     public LoginMethod LoginMethod { get; private set; }
     public LoginOutcome Outcome { get; private set; }
+    public string? EmailMasked { get; private set; }
+    public ClientType ClientType { get; private set; }
     public string? DeviceId { get; private set; }
+    public string? IpAddress { get; private set; }
     public DateTime OccurredAt { get; private set; }
 
-    public static LoginAudit Record(Guid? userId, LoginMethod method, LoginOutcome outcome, string? deviceId, DateTime now) =>
-        new() { UserId = userId, LoginMethod = method, Outcome = outcome, DeviceId = deviceId, OccurredAt = now };
+    public static LoginAudit Record(Guid? userId, LoginMethod method, LoginOutcome outcome, ClientType clientType, string? deviceId, DateTime now,
+        string? email = null) =>
+        new() { UserId = userId, LoginMethod = method, Outcome = outcome, ClientType = clientType, DeviceId = deviceId, OccurredAt = now,
+                EmailMasked = email is null ? null : MaskEmail(email) };
+
+    /// <summary>"sara@gmail.com" becomes "s***@gmail.com".</summary>
+    public static string MaskEmail(string email)
+    {
+        var trimmed = email.Trim();
+        var at = trimmed.IndexOf('@');
+        if (at <= 0) return "***";
+        return trimmed[0] + "***" + trimmed[at..];
+    }
 }

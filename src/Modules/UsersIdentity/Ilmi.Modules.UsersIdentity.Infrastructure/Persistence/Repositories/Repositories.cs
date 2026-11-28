@@ -43,18 +43,18 @@ public sealed class UserRepository(UsersIdentityDbContext db) : IUserRepository
     {
         IQueryable<User> q = db.Accounts.Include(u => u.ExternalUser).Include(u => u.InternalUser);
         if (includes.HasFlag(UserIncludes.Settings)) q = q.Include(u => u.Settings);
-        if (includes.HasFlag(UserIncludes.AccessibilityNeeds)) q = q.Include(u => u.AccessibilityNeeds);
-        if (includes.HasFlag(UserIncludes.Rules)) q = q.Include(u => u.RuleAssignments);
+        if (includes.HasFlag(UserIncludes.AccessibilityNeeds)) q = q.Include(u => u.ExternalUser!.AccessibilityNeeds);
+        if (includes.HasFlag(UserIncludes.Rules)) q = q.Include(u => u.CurrentRule);
         return q;
     }
 
     public Task<bool> EmailExistsAsync(string normalizedEmail, CancellationToken ct) =>
         db.Accounts.AnyAsync(u => u.NormalizedEmail == normalizedEmail, ct);
 
-    /// <summary>True when a Teen, Adult or Internal user already uses this number (Children may share numbers). The unique index enforces the same rule.</summary>
-    public Task<bool> MobileInUseAsync(string countryCode, string nationalNumber, CancellationToken ct) =>
-        db.Accounts.AnyAsync(u => u.MobileCountryCode == countryCode && u.MobileNationalNumber == nationalNumber &&
-                                  (u.UserType == null || u.UserType != UserType.Child), ct);
+    /// <summary>True when any External account already uses this international number (the unique index enforces the same rule).</summary>
+    public Task<bool> MobileInUseAsync(string mobileE164, CancellationToken ct) =>
+        db.ExternalUsers.AnyAsync(e => e.MobileE164 == mobileE164, ct);
+
 
     public Task<bool> QrCodeExistsAsync(string qrCode, CancellationToken ct) => db.ExternalUsers.AnyAsync(e => e.QrCode == qrCode, ct);
     public Task<bool> AvatarExistsAsync(short avatarId, CancellationToken ct) => db.Avatars.AnyAsync(a => a.Id == avatarId && a.IsActive, ct);
@@ -73,8 +73,8 @@ public sealed class OtpRepository(UsersIdentityDbContext db) : IOtpRepository
         db.OtpChallenges.Where(c => c.Purpose == purpose && c.TargetEmail == targetEmail)
             .OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).FirstOrDefaultAsync(ct);
 
-    public Task<VerificationLockout?> GetLockoutAsync(OtpPurpose purpose, string scopeKey, CancellationToken ct) =>
-        db.VerificationLockouts.FirstOrDefaultAsync(l => l.Purpose == purpose && l.ScopeKey == scopeKey, ct);
+    public Task<VerificationLockout?> GetLockoutAsync(VerificationScope scope, string scopeKey, CancellationToken ct) =>
+        db.VerificationLockouts.FirstOrDefaultAsync(l => l.Scope == scope && l.ScopeKey == scopeKey, ct);
 }
 
 public sealed class SessionRepository(UsersIdentityDbContext db) : ISessionRepository
