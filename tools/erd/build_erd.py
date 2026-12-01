@@ -4,6 +4,7 @@
 Source of truth (parsed, never retyped):
   docs/database/erd.md              entities, columns, types, keys, nullability, relationships
   docs/database/database-design.md  table inventory (name, schema, status)
+The table/column model follows docs/database/db-table-reference.md and the implemented EF Core configurations (revision 7, 43 tables).
 
 Usage:  python tools/erd/build_erd.py [--no-raster]
 Needs Python 3 only. PNG and PDF are produced with a locally installed Chrome or Edge (headless).
@@ -34,64 +35,76 @@ INK = "#1f2937"
 LINE = "#334155"
 STUB_COLOR = "#64748b"
 
-STUB_MODULE = {"UsersIdentity_users": ("AspNetUsers", "UsersIdentity"), "Family_family_links": ("family_links", "Family")}
-LOOKUPS = {"avatars", "disability_types", "rules", "ticket_types", "country_calling_codes"}
+STUB_MODULE = {"UsersIdentity_users": ("users", "UsersIdentity"), "Family_family_links": ("family_links", "Family")}
+LOOKUPS = {"avatars", "disability_types", "rules", "ticket_types", "ticket_statuses", "country_calling_codes"}
+IDENTITY_TABLES = {"users", "roles", "user_roles", "user_claims", "role_claims", "user_logins", "user_tokens"}
 JUNCTIONS = {"user_accessibility_needs"}
 EXTRA_UQ = {  # columns that take part in composite / filtered unique constraints (single-column UK comes from the ERD)
-    "AspNetUsers": {"MobileCountryCode", "MobileNationalNumber", "MobileUniquenessKey"},
-    "AspNetUserLogins": {"UserId"},
+    "user_logins": {"user_id"},
+    "events": {"source_system", "source_id"},
     "quick_login_registrations": {"device_id"},
     "family_links": {"guardian_user_id", "dependent_user_id"},
     "push_device_tokens": {"user_id", "device_id"},
     "ticket_attachments": {"ticket_id", "attachment_no", "sha256"},
 }
 CONSTRAINTS = {  # transcribed from database-design.md section 3 (unique constraints and key CHECKs)
-    "AspNetUsers": ["ASP.NET Core Identity users table (main users table); shared by the Identity user and the Domain user",
-                    "UQ (NormalizedEmail): the login identifier; UQ (NormalizedUserName): Identity UserNameIndex",
-                    "UQ (MobileCountryCode, MobileNationalNumber, MobileUniquenessKey) WHERE mobile is set: unique across Internal and External users; a Child's key is its own Id, so Children may share a number",
-                    "UQ (Id, UserKind): target of the composite FKs from the two profile tables",
-                    "CHECK UserKind IN (External, Internal); AccountStatus IN (Active, PendingActivation, Deactivated)",
-                    "CHECK External => UserType and mobile NOT NULL; Internal => UserType NULL",
-                    "CHECK PendingActivation => PendingActivationExpiresAt NOT NULL",
-                    "PasswordHash is NULL for social-only users; lockout uses LockoutEnd / AccessFailedCount"],
-    "external_users": ["Composite FK (user_id, user_kind) -> AspNetUsers (Id, UserKind); user_kind = 'External'",
-                       "UQ (qr_code), CHECK 10 characters 0-9 A-Z", "CHECK gender IN (Male, Female) or NULL"],
-    "internal_users": ["Composite FK (user_id, user_kind) -> AspNetUsers (Id, UserKind); user_kind = 'Internal'",
+    "users": ["ASP.NET Core Identity users table (main users table); shared by the Identity user and the Domain user",
+              "UQ (normalized_email) ux_users_normalized_email: the login identifier; UQ (normalized_user_name) ux_users_normalized_user_name",
+              "CHECK user_type IN (External, Internal); account_status IN (Active, PendingActivation, Deactivated)",
+              "CHECK PendingActivation => activation_expires_at NOT NULL; first/last name: Arabic or English letters and spaces only",
+              "Filtered IX (activation_expires_at) WHERE account_status = 'PendingActivation'",
+              "password_hash is NULL for social-only users; lockout uses lockout_end / access_failed_count"],
+    "external_user_profiles": ["PK/FK user_id -> users.id; the application checks user_type = External",
+                               "UQ (mobile_e164): one account per mobile, children included; UQ (qr_code), CHECK 10 characters 0-9 A-Z",
+                               "CHECK gender IN (Male, Female) or NULL; life_stage IN (Child, Teen, Adult); mobile_national_number digits only",
+                               "mobile_country_id is a logical reference to platform.country_calling_codes (no FK)"],
+    "internal_users": ["PK/FK user_id -> users.id; the application checks user_type = Internal",
+                       "mobile_phone (E.164) is not unique; updated_by_user_id NULL = system",
                        "No employee attributes: none are defined by the requirements"],
-    "AspNetRoles": ["Security roles. Not the business Rules; none defined yet"],
-    "AspNetUserLogins": ["Google / Apple logins. PK (LoginProvider, ProviderKey); UQ (UserId, LoginProvider)"],
-    "rules": ["Seed: Child, Teen, Adult, Parent, RegistrationOfficer", "No permissions columns (undefined)"],
-    "user_rule_assignments": ["Composite PK (user_id, rule_id): the same Rule cannot be assigned twice",
-                              "No unique constraint on user_id: one or several Rules is an open decision (Q17)"],
+    "roles": ["Security roles. Not the business Rules; none defined yet"],
+    "user_logins": ["Google / Apple logins. PK (login_provider, provider_key); CHECK provider IN (Google, Apple)",
+                    "UQ (user_id): one social identity per account"],
+    "rules": ["Seed: Child, Teen, Adult, Parent, RegistrationOfficer", "CK_rules_age_range: both age bounds or neither, age_from <= age_to",
+              "No permissions columns (undefined)"],
+    "user_rule_assignments": ["PK (user_id): one current Rule per user (Q17 open: becomes (user_id, rule_id) if several are allowed)"],
     "user_rule_history": ["Append-only",
                           "CHECK reason IN (Registered, DependentAdded, LastDependentUnlinked, AgeTransition, OfficerAssigned, OfficerRemoved)"],
     "user_accessibility_needs": ["Junction table: Composite PK (user_id, disability_type_id)",
-                                 "FK user_id -> AspNetUsers.Id ON DELETE CASCADE"],
-    "user_settings": ["CHECK language IN (ar, en)", "No accessibility mode column (frontend only)"],
-    "otp_challenges": ["CHECK purpose IN (Registration, Login, PasswordReset, DependentVerification, EmailChange)",
-                       "CHECK channel = Email (the only channel)", "pending_payload = ciphertext bytes, cleared on use"],
-    "verification_lockouts": ["Composite PK (purpose, scope_key)", "No FK by design (key is a hash or a Parent id)"],
-    "user_sessions": ["expires_at NULL = active until explicit logout"],
-    "quick_login_registrations": ["UQ (device_id) WHERE is_enabled = 1", "CHECK is_enabled = 1 XOR disabled_at set",
+                                 "FK user_id -> external_user_profiles.user_id ON DELETE CASCADE"],
+    "user_settings": ["CHECK language IN (ar, en)", "marketing_emails_opt_in and newsletter_opt_in default 0",
+                      "No accessibility mode column (frontend only)"],
+    "otp_challenges": ["CHECK purpose IN (Registration, Login, PasswordReset, DependentCreation, EmailChange)",
+                       "Email is the only channel (no channel column)", "pending_payload = ciphertext bytes, cleared on use"],
+    "verification_lockouts": ["Composite PK (scope, scope_key); CHECK scope IN (OtpEmail, AddDependent)",
+                              "No FK by design (key is a hash of the email or of the Parent id); all OTP purposes share one OtpEmail counter"],
+    "user_sessions": ["Sliding: expires_at = last_used_at + session timeout (default one year)",
+                      "CHECK revoked_reason IN (UserLogout, PasswordChanged, SystemRevoked)"],
+    "login_audit": ["Append-only", "CHECK outcome IN (Success, InvalidCredentials, InvalidOtp, Locked, Inactive, SocialEmailExists)",
+                    "ip_address stays empty until the logging policy (Q16)"],
+    "quick_login_registrations": ["UQ (device_id) WHERE is_enabled = 1", "CHECK is_enabled = 1 XOR revoked_at set",
                                   "Stores a public key only, never a Device PIN"],
     "family_links": ["UQ (guardian_user_id, dependent_user_id) WHERE status = 'Active'",
                      "CHECK guardian_user_id <> dependent_user_id", "CHECK status IN (Active, Unlinked)",
                      "CHECK link_method IN (Created, QrScan, ManualCode)", "No limit on guardians or dependents"],
+    "notification_templates": ["Message types MSG001-MSG005; category decides whether opt-outs apply"],
     "notification_deliveries": ["FK notification_id ON DELETE SET NULL (1 notification : N deliveries)"],
     "push_device_tokens": ["UQ (user_id, device_id)", "Conditional: push provider not defined"],
-    "country_calling_codes": ["calling_code is not unique (+1 is shared)"],
-    "support_tickets": ["Numbering, status, title, guest data: Deferred (Q15)"],
+    "country_calling_codes": ["calling_code is not unique (+1 is shared)", "Filtered UQ (is_default) WHERE is_default = 1"],
+    "ticket_statuses": ["Only Submitted is seeded"],
+    "support_tickets": ["ticket_number: default NEXT VALUE FOR ticket_number_seq, CHECK 10000-99999", "Title and guest data: Deferred (Q15)"],
     "ticket_attachments": ["UQ (ticket_id, attachment_no), CHECK 1-5", "UQ (ticket_id, sha256)", "CHECK size_bytes <= 3 MB"],
     "exhibition_nodes": ["Hierarchy is provisional (Open)"],
     "exhibitions": ["Category and age filter are provisional (Open)"],
     "content_pages": ["Composite PK (page_key, locale)", "CHECK ISJSON(payload)"],
+    "events": ["Tentative (Q2): UQ (source_system, source_id)", "CHECK ISJSON(raw_payload)"],
     "onboarding_completions": ["Application data, not part of the CMS cache"],
 }
 DISABILITY_SEED = [(1, "Unable to Walk", "عدم القدرة على المشي"),
                    (2, "Unable to Walk Long Distances", "عدم القدرة على المشي لمسافات طويلة"),
                    (3, "Visual Impairment / Blindness", "ضعف البصر / العمى"),
                    (4, "Hearing Loss / Deafness", "فقد حاسة السمع")]
-EXCLUDED = {"job_executions", "accessibility_modes", "user_accessibility_modes", "external_user_profiles", "internal_user_profiles", "user_credentials", "external_logins"}
+EXCLUDED = {"job_executions", "accessibility_modes", "user_accessibility_modes", "internal_user_profiles", "user_credentials", "external_logins",
+            "external_users", "AspNetUsers", "AspNetRoles", "AspNetUserRoles", "AspNetUserClaims", "AspNetRoleClaims", "AspNetUserLogins", "AspNetUserTokens"}
 EXCLUDED_COLUMNS = {"accessibility_mode_id", "rule_id"}  # rule_id is on assignments/history only, never on users
 
 
@@ -194,7 +207,7 @@ class Box:
         if self.name in JUNCTIONS: tags.append("junction")
         if self.module == "Cms" and self.name != "onboarding_completions": tags.append("cache")
         s = self.status.lower()
-        if self.name.startswith("AspNet"): tags.insert(0, "ASP.NET Identity")
+        if self.name in IDENTITY_TABLES: tags.insert(0, "ASP.NET Identity")
         if "conditional" in s: tags.append("conditional")
         if "deferred" in s: tags.append("details deferred")
         if "provisional" in s: tags.append("provisional")
@@ -254,41 +267,41 @@ def detail_layouts():
     S = lambda t: f"stub:{t}"
     return {
         "UsersIdentity": dict(rows=[
-            ("grid", {1: "internal_users", 2: "user_settings", 3: "AspNetUserLogins", 4: "AspNetUserTokens"}, 0),
-            ("grid", {0: "avatars", 1: "external_users", 2: "AspNetUsers", 3: "user_rule_assignments", 4: "rules"}, 90),
+            ("grid", {1: "internal_users", 2: "user_settings", 3: "user_logins", 4: "user_tokens"}, 0),
+            ("grid", {0: "avatars", 1: "external_user_profiles", 2: "users", 3: "user_rule_assignments", 4: "rules"}, 90),
             ("grid", {0: "disability_types", 1: "user_accessibility_needs", 3: "user_rule_history", 4: S("family_links")}, 90),
-            ("flow", ["AspNetUserClaims", "AspNetUserRoles", "otp_challenges", "user_sessions", "quick_login_registrations", "login_audit", "verification_lockouts"], "AspNetUsers", 190),
-            ("flow", ["AspNetRoles", "AspNetRoleClaims"], "AspNetUserRoles", 110),
+            ("flow", ["user_claims", "user_roles", "otp_challenges", "user_sessions", "quick_login_registrations", "login_audit", "verification_lockouts"], "users", 190),
+            ("flow", ["roles", "role_claims"], "user_roles", 110),
         ], gapx=120),
-        "Family": dict(rows=[("grid", {0: S("AspNetUsers"), 1: "family_links"}, 0)], gapx=260),
-        "Notifications": dict(rows=[("grid", {1: S("AspNetUsers")}, 0),
-                                    ("grid", {0: "notifications", 1: "notification_deliveries", 2: "push_device_tokens"}, 150)], gapx=110),
+        "Family": dict(rows=[("grid", {0: S("users"), 1: "family_links"}, 0)], gapx=260),
+        "Notifications": dict(rows=[("grid", {1: S("users")}, 0),
+                                    ("grid", {0: "notification_templates", 1: "notifications", 2: "notification_deliveries", 3: "push_device_tokens"}, 150)], gapx=110),
         "Platform": dict(rows=[("grid", {0: "system_settings", 1: "country_calling_codes"}, 0)], gapx=110),
-        "Support": dict(rows=[("grid", {1: S("AspNetUsers")}, 0),
-                              ("grid", {0: "ticket_types", 1: "support_tickets", 2: "ticket_attachments"}, 120)], gapx=110),
+        "Support": dict(rows=[("grid", {1: S("users")}, 0),
+                              ("grid", {0: "ticket_types", 1: "support_tickets", 2: "ticket_attachments", 3: "ticket_statuses"}, 120)], gapx=110),
         "Cms": dict(rows=[
             ("grid", {0: "exhibition_node_translations", 1: "exhibition_nodes", 2: "exhibitions", 3: "exhibition_translations"}, 0),
             ("grid", {0: "content_pages", 1: "update_categories", 2: "updates", 3: "update_translations"}, 100),
-            ("grid", {2: "onboarding_completions", 3: S("AspNetUsers")}, 100)], gapx=110),
+            ("grid", {0: "events", 1: "event_translations", 2: "onboarding_completions", 3: S("users")}, 100)], gapx=110),
     }
 
 
 def overview_layouts():
     return {
         "UsersIdentity": dict(rows=[
-            ("grid", {0: "disability_types", 1: "user_accessibility_needs", 2: "external_users", 3: "AspNetUsers", 4: "user_settings", 5: "internal_users"}, 60),
-            ("flow", ["AspNetUserLogins", "AspNetUserTokens", "AspNetUserClaims", "AspNetUserRoles", "otp_challenges", "user_sessions", "avatars", "user_rule_assignments",
-                      "rules", "user_rule_history", "quick_login_registrations", "login_audit", "verification_lockouts"], "AspNetUsers", 150),
-            ("flow", ["AspNetRoles", "AspNetRoleClaims"], "AspNetUserRoles", 90),
+            ("grid", {0: "disability_types", 1: "user_accessibility_needs", 2: "external_user_profiles", 3: "users", 4: "user_settings", 5: "internal_users"}, 60),
+            ("flow", ["user_logins", "user_tokens", "user_claims", "user_roles", "otp_challenges", "user_sessions", "avatars", "user_rule_assignments",
+                      "rules", "user_rule_history", "quick_login_registrations", "login_audit", "verification_lockouts"], "users", 150),
+            ("flow", ["roles", "role_claims"], "user_roles", 90),
         ], gapx=46),
         "Family": dict(rows=[("grid", {0: "family_links"}, 0)], gapx=46),
-        "Notifications": dict(rows=[("grid", {0: "notifications", 1: "notification_deliveries", 2: "push_device_tokens"}, 0)], gapx=46),
+        "Notifications": dict(rows=[("grid", {0: "notification_templates", 1: "notifications", 2: "notification_deliveries", 3: "push_device_tokens"}, 0)], gapx=46),
         "Platform": dict(rows=[("grid", {0: "system_settings", 1: "country_calling_codes"}, 0)], gapx=46),
-        "Support": dict(rows=[("grid", {0: "ticket_types", 1: "support_tickets", 2: "ticket_attachments"}, 0)], gapx=46),
+        "Support": dict(rows=[("grid", {0: "ticket_types", 1: "ticket_statuses", 2: "support_tickets", 3: "ticket_attachments"}, 0)], gapx=46),
         "Cms": dict(rows=[
             ("grid", {0: "exhibition_node_translations", 1: "exhibition_nodes", 2: "exhibitions", 3: "exhibition_translations"}, 0),
             ("grid", {0: "content_pages", 1: "update_categories", 2: "updates", 3: "update_translations"}, 60),
-            ("grid", {2: "onboarding_completions"}, 60)], gapx=46),
+            ("grid", {0: "events", 1: "event_translations", 2: "onboarding_completions"}, 60)], gapx=46),
     }
 
 
@@ -787,11 +800,11 @@ def validate(entities, rels, inv, diagrams):
     def check(name, ok, detail=""):
         res.append((name, bool(ok), detail))
     tables = set(inv)
-    check("39 tables in the inventory", len(tables) == 39, f"{len(tables)}")
+    check("43 tables in the inventory", len(tables) == 43, f"{len(tables)}")
     per = {}
     for t, i in inv.items(): per.setdefault(i["module"], []).append(t)
     check("six modules", set(per) == set(MODULES), ", ".join(f"{MODULES[m]['title']}={len(per[m])}" for m in MODULES))
-    check("module table counts 21/1/3/2/3/9", [len(per[m]) for m in ("UsersIdentity", "Family", "Notifications", "Platform", "Support", "Cms")] == [21, 1, 3, 2, 3, 9])
+    check("module table counts 21/1/4/2/4/11", [len(per[m]) for m in ("UsersIdentity", "Family", "Notifications", "Platform", "Support", "Cms")] == [21, 1, 4, 2, 4, 11])
     real = {n for n in entities if n not in STUB_MODULE}
     check("every ERD entity is in the inventory", real == tables, f"extra={sorted(real - tables)} missing={sorted(tables - real)}")
     drawn = {b.name for d in diagrams if d.key != "overview" for b in d.boxes.values() if not b.stub}
@@ -801,41 +814,55 @@ def validate(entities, rels, inv, diagrams):
     check("excluded tables absent", not (EXCLUDED & (real | {b.name for d in diagrams for b in d.boxes.values()})))
     allcols = {(e.name, a.name) for e in entities.values() for a in e.attrs}
     check("no accessibility_mode_id anywhere", not any(c == "accessibility_mode_id" for _, c in allcols))
+    removed = {"email_verified_at", "teen_from_date", "adult_from_date", "notify_ilmi_special_needs", "is_age_based", "user_kind", "receive_newsletter"}
+    check("the removed attributes appear nowhere", not any(c in removed for _, c in allcols), ", ".join(sorted({c for _, c in allcols if c in removed})))
     check("user_settings has no accessibility mode column", all("accessib" not in a.name for a in entities["user_settings"].attrs))
-    ucols = {a.name for a in entities["AspNetUsers"].attrs}
-    check("AspNetUsers (the Identity users table) is the main users table with the Identity columns",
-          {"Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail", "PasswordHash", "LockoutEnd", "LockoutEnabled", "AccessFailedCount", "SecurityStamp"} <= ucols)
-    check("AspNetUsers carries UserKind, AccountStatus, IsActive, UpdatedOn, PendingActivationExpiresAt and FirstName/LastName",
-          {"UserKind", "AccountStatus", "IsActive", "UpdatedOn", "PendingActivationExpiresAt", "FirstName", "LastName"} <= ucols)
-    check("AspNetUsers has no rule column and no profile-table data (date of birth, QR code)", not ({"RuleId", "IsParent", "DateOfBirth", "QrCode"} & ucols))
-    check("mobile number and UserType are on AspNetUsers, so one unique index can cover Internal and External users",
-          {"MobileCountryCode", "MobileNationalNumber", "UserType", "MobileUniquenessKey"} <= ucols)
-    check("PasswordHash is nullable (social-only users have none)", next(a for a in entities["AspNetUsers"].attrs if a.name == "PasswordHash").null)
-    check("the two Identity-linked profile tables exist", {"external_users", "internal_users"} <= set(entities))
-    ext = {a.name for a in entities["external_users"].attrs}
-    check("external_users has date of birth, QR code and consents, and no mobile or user type (those are on AspNetUsers)",
-          {"date_of_birth", "qr_code", "terms_accepted_at", "receive_newsletter"} <= ext and not ({"mobile_country_code", "mobile_national_number", "user_type"} & ext))
+    sett = {a.name for a in entities["user_settings"].attrs}
+    check("user_settings has the two email opt-ins", {"marketing_emails_opt_in", "newsletter_opt_in"} <= sett and "notify_ilmi_special_needs" not in sett)
+    ucols = {a.name for a in entities["users"].attrs}
+    check("users (the Identity users table) is the main users table with the Identity columns",
+          {"id", "user_name", "normalized_user_name", "email", "normalized_email", "password_hash", "lockout_end", "lockout_enabled", "access_failed_count", "security_stamp"} <= ucols)
+    check("users carries user_type, account_status, is_active, updated_at, activation_expires_at, password_changed_at and first/last name",
+          {"user_type", "account_status", "is_active", "updated_at", "activation_expires_at", "password_changed_at", "first_name", "last_name"} <= ucols)
+    check("users has no rule column, no profile data and no mobile number",
+          not ({"rule_id", "is_parent", "date_of_birth", "qr_code", "mobile_e164", "mobile_country_id", "email_verified_at", "user_kind"} & ucols))
+    check("password_hash is nullable (social-only users have none)", next(a for a in entities["users"].attrs if a.name == "password_hash").null)
+    check("the two Identity-linked profile tables exist", {"external_user_profiles", "internal_users"} <= set(entities))
+    ext = {a.name for a in entities["external_user_profiles"].attrs}
+    check("external_user_profiles has date of birth, life stage, mobile (country id, national number, E.164), QR code and terms",
+          {"date_of_birth", "life_stage", "mobile_country_id", "mobile_national_number", "mobile_e164", "qr_code", "terms_version", "terms_accepted_at", "terms_accepted_by_user_id"} <= ext)
+    check("mobile_e164 is unique", next(a for a in entities["external_user_profiles"].attrs if a.name == "mobile_e164").uq)
+    inn = {a.name for a in entities["internal_users"].attrs}
+    check("internal_users has exactly user_id, mobile_phone, avatar_id, date_of_birth, updated_at, updated_by_user_id",
+          inn == {"user_id", "mobile_phone", "avatar_id", "date_of_birth", "updated_at", "updated_by_user_id"})
     check("internal_users has no employee attributes", not any(re.search(r"(?i)employee|department|job_?title", a.name) for a in entities["internal_users"].attrs))
-    for prof in ("external_users", "internal_users"):
-        r = nd.get(("AspNetUsers", prof)) if False else None
+    rules = {a.name for a in entities["rules"].attrs}
+    check("rules has user_type, age_from and age_to and no is_age_based", {"user_type", "age_from", "age_to"} <= rules and "is_age_based" not in rules)
+    check("user_rule_assignments is keyed by user_id alone (one current Rule)", [a.name for a in entities["user_rule_assignments"].attrs if a.pk] == ["user_id"])
     check("disability_types is a lookup with 4 seed rows", "disability_types" in LOOKUPS and len(DISABILITY_SEED) == 4)
     ua = entities["user_accessibility_needs"]
     check("user_accessibility_needs is a composite-PK junction", [a.name for a in ua.attrs if a.pk] == ["user_id", "disability_type_id"])
     nd = {(norm(r.a), norm(r.b)): r for r in rels}
     r = nd.get(("notifications", "notification_deliveries"))
     check("notifications -> notification_deliveries is 1:N physical", r and not r.logical and r.tl == "zero_one" and r.tr == "zero_many")
-    r = nd.get(("AspNetUsers", "user_settings")); check("AspNetUsers -> user_settings 1:0..1", r and r.tl == "one" and r.tr == "zero_one")
-    for prof in ("external_users", "internal_users"):
-        r = nd.get(("AspNetUsers", prof)); check(f"AspNetUsers -> {prof} physical FK 1:0..1", r and not r.logical and r.tl == "one" and r.tr == "zero_one")
-    r = nd.get(("AspNetUsers", "AspNetUserLogins")); check("AspNetUsers -> AspNetUserLogins 1:N (Google/Apple)", r and not r.logical and r.tr == "zero_many")
-    r = nd.get(("AspNetUsers", "user_accessibility_needs"))
-    check("AspNetUsers -> user_accessibility_needs 1:N through the composite-key junction", r and not r.logical and r.tr == "zero_many")
-    r = nd.get(("AspNetUsers", "user_rule_assignments")); check("AspNetUsers -> user_rule_assignments 1:N (no UQ on user_id: single vs several Rules is open)", r and r.tr == "zero_many")
-    check("otp_challenges has the Email-only channel column", any(a.name == "channel" for a in entities["otp_challenges"].attrs))
-    check("user_sessions.expires_at is nullable (until explicit logout)", next(a for a in entities["user_sessions"].attrs if a.name == "expires_at").null)
+    r = nd.get(("users", "user_settings")); check("users -> user_settings 1:0..1", r and r.tl == "one" and r.tr == "zero_one")
+    for prof in ("external_user_profiles", "internal_users"):
+        r = nd.get(("users", prof)); check(f"users -> {prof} physical FK 1:0..1", r and not r.logical and r.tl == "one" and r.tr == "zero_one")
+    r = nd.get(("users", "user_logins")); check("users -> user_logins physical FK (one Google/Apple identity per account)", r and not r.logical and r.tr == "zero_one")
+    r = nd.get(("external_user_profiles", "user_accessibility_needs"))
+    check("external_user_profiles -> user_accessibility_needs 1:N through the composite-key junction", r and not r.logical and r.tr == "zero_many")
+    r = nd.get(("users", "user_rule_assignments")); check("users -> user_rule_assignments 1:0..1 (one current Rule)", r and r.tr == "zero_one")
+    check("otp_challenges has no channel column (email is the only channel)", not any(a.name == "channel" for a in entities["otp_challenges"].attrs))
+    ls = {a.name for a in entities["verification_lockouts"].attrs}
+    check("verification_lockouts is keyed by scope and scope_key", [a.name for a in entities["verification_lockouts"].attrs if a.pk] == ["scope", "scope_key"] and "updated_at" in ls)
+    exp = next(a for a in entities["user_sessions"].attrs if a.name == "expires_at")
+    check("user_sessions.expires_at and last_used_at are NOT NULL (sliding expiry)", not exp.null and not next(a for a in entities["user_sessions"].attrs if a.name == "last_used_at").null)
     check("pending_payload is varbinary(max)", next(a for a in entities["otp_challenges"].attrs if a.name == "pending_payload").type == "varbinary(max)")
     check("no passcode columns in quick_login_registrations",
           not any("pass" in a.name for a in entities["quick_login_registrations"].attrs))
+    lg = {a.name for a in entities["login_audit"].attrs}
+    check("login_audit has email_masked, client_type and ip_address", {"email_masked", "client_type", "ip_address"} <= lg)
+    check("support_tickets uses status_code (FK) and mobile_country_id", {"status_code", "mobile_country_id"} <= {a.name for a in entities["support_tickets"].attrs})
     cross = [r for r in rels if inv[norm(r.a)]["module"] != inv[norm(r.b)]["module"]]
     check("every cross-module relationship is logical (dashed)", cross and all(r.logical for r in cross), f"{len(cross)} relationships")
     phys_bad = [r for r in rels if not r.logical and inv[norm(r.a)]["module"] != inv[norm(r.b)]["module"]]

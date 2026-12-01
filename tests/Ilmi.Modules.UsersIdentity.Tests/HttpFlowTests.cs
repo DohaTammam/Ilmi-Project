@@ -17,7 +17,12 @@ public class HttpFlowTests(SqlServerFixture db)
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseSetting("ConnectionStrings:UsersIdentity", db.ConnectionString);
-            if (email is not null) b.ConfigureTestServices(s => s.AddSingleton<IIdentityEmailSender>(email));
+            // The country catalogue (SRS list DDL03) is not seeded yet, so the tests stand in a fake for it.
+            b.ConfigureTestServices(s =>
+            {
+                s.AddSingleton<Ilmi.Modules.Platform.Contracts.Services.ICountryDirectory>(new FakeCountryDirectory());
+                if (email is not null) s.AddSingleton<IIdentityEmailSender>(email);
+            });
         });
 
     private static async Task<JsonElement> Json(HttpResponseMessage response) => await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -55,8 +60,8 @@ public class HttpFlowTests(SqlServerFixture db)
 
         var request = await client.PostAsJsonAsync("/api/auth/register/request", new
         {
-            firstName = "Sara", lastName = "Alharbi", email = address, mobileCountryCode = "+966", mobileNationalNumber = TestApp.NewMobile(),
-            dateOfBirth = "1990-05-20", gender = "Female", receiveNewsletter = true, notifyIlmiSpecialNeeds = false,
+            firstName = "Sara", lastName = "Alharbi", email = address, mobileCountryId = 1, mobileNationalNumber = TestApp.NewMobile(),
+            dateOfBirth = "1990-05-20", gender = "Female", newsletterOptIn = true,
             disabilityTypeIds = new[] { 1, 3 }, language = "ar", acceptedTerms = true
         });
         Assert.Equal(HttpStatusCode.OK, request.StatusCode);
@@ -73,14 +78,14 @@ public class HttpFlowTests(SqlServerFixture db)
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var me = await Json(await client.GetAsync("/api/me"));
-        Assert.Equal("Adult", me.GetProperty("userType").GetString());
-        Assert.Equal("External", me.GetProperty("userKind").GetString());
-        Assert.Equal("ADULT", me.GetProperty("rules")[0].GetProperty("code").GetString());
+        Assert.Equal("Adult", me.GetProperty("lifeStage").GetString());
+        Assert.Equal("External", me.GetProperty("userType").GetString());
+        Assert.Equal("Adult", me.GetProperty("rules")[0].GetProperty("code").GetString());
 
         var settings = await Json(await client.GetAsync("/api/me/settings"));
         Assert.Equal("ar", settings.GetProperty("language").GetString());
         Assert.Equal(2, (await Json(await client.GetAsync("/api/me/accessibility-needs"))).GetArrayLength());
-        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/me/settings", new { language = "en", emailNotificationsEnabled = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/me/settings", new { language = "en", marketingEmailsOptIn = true, newsletterOptIn = false })).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/me")).StatusCode);        // revoked immediately
@@ -101,7 +106,7 @@ public class HttpFlowTests(SqlServerFixture db)
         await using var factory = Factory();      // the default adapter is the "unconfigured" one
         var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register/request", new
         {
-            firstName = "Sara", lastName = "Alharbi", email = TestApp.NewEmail(), mobileCountryCode = "+966", mobileNationalNumber = TestApp.NewMobile(),
+            firstName = "Sara", lastName = "Alharbi", email = TestApp.NewEmail(), mobileCountryId = 1, mobileNationalNumber = TestApp.NewMobile(),
             dateOfBirth = "1990-05-20", language = "en", acceptedTerms = true
         });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);

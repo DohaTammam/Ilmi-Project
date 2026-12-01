@@ -10,5 +10,5 @@ CMS / Explore: exhibitions, galleries, gardens, home page, About ilmi, ilmi Upda
 | `Ilmi.Modules.Cms.Infrastructure` | EF Core (own schema `cms`), repositories, external services | own Application |
 | `Ilmi.Modules.Cms.Presentation` | Controllers, request/response models | own Application, own Contracts |
 
-Status: structure only, no implementation.
+Status: database layer implemented (all 11 tables, `CmsDbContext`, initial migration `InitialCms`, `AddCmsInfrastructure`). No use cases, sync job or API yet. `cms.events` and `cms.event_translations` are tentative (Q2); `update_categories.id` is an identity column and `source_id` is `varchar(100)` (proposed types).
 

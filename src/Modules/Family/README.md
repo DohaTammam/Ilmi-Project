@@ -10,5 +10,5 @@ Add dependent, link/unlink family profiles by QR, view family, family business r
 | `Ilmi.Modules.Family.Infrastructure` | EF Core (own schema `family`), repositories, external services | own Application |
 | `Ilmi.Modules.Family.Presentation` | Controllers, request/response models | own Application, own Contracts |
 
-Status: structure only, no implementation.
+Status: database layer implemented (family_links, EF Core configuration, initial migration `InitialFamily`, DI extension `AddFamilyInfrastructure`). No use cases, repositories or API yet.
 

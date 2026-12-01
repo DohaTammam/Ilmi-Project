@@ -1,0 +1,21 @@
+using Ilmi.Modules.Platform.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Ilmi.Modules.Platform.Infrastructure;
+
+public static class DependencyInjection
+{
+    /// <summary>Registers PlatformDbContext on the <c>platform</c> schema. The connection string comes from the host; migrations are never applied automatically.</summary>
+    public static IServiceCollection AddPlatformInfrastructure(this IServiceCollection services, string connectionString)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<AuditSaveChangesInterceptor>();
+        services.AddDbContext<PlatformDbContext>((sp, options) => options
+            .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", PlatformDbContext.Schema))
+            .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
+        services.AddScoped<Ilmi.Modules.Platform.Contracts.Services.ICountryDirectory, CountryDirectory>();
+        return services;
+    }
+}
