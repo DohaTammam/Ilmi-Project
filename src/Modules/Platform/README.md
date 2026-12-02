@@ -6,7 +6,7 @@ Schema: `platform`.
 | Table | Purpose |
 |---|---|
 | `system_settings` | Runtime configuration (OTP limits, lock durations, pending-activation minutes, ticket limits, job intervals) |
-| `country_calling_codes` | 63 countries: calling code, number length range, default (moved here from the old Settings module) |
+| `country_calling_codes` | 245 countries and territories: calling code (shared codes allowed), mobile number length range, default Saudi Arabia (moved here from the old Settings module) |
 
 Not owned here, on purpose:
 - **Accessibility modes** are managed by the Frontend only. There is no table, entity, repository or configuration for them.
@@ -22,4 +22,4 @@ Not owned here, on purpose:
 | `Ilmi.Modules.Platform.Infrastructure` | `PlatformDbContext`, configurations, migrations (schema `platform`), external adapters | own Application |
 | `Ilmi.Modules.Platform.Presentation` | Controllers, requests/responses | own Application, own Contracts |
 
-Status: database layer implemented (entities, EF Core configurations, initial migration `InitialPlatform`, DI extension `AddPlatformInfrastructure`). No use cases, repositories or API yet. The 63-country seed (SRS DDL03) is pending: the SRS list is not in the repository.
+Status: database layer implemented (entities, EF Core configurations, initial migration `InitialPlatform`, DI extension `AddPlatformInfrastructure`). No use cases, repositories or API yet. The table is seeded by migration `SeedCountryCallingCodes` (245 regions from libphonenumber and CLDR, see `CountryCallingCodeSeed.cs`). The SRS list DDL03 (63 countries) is not in the repository: which countries the dropdown should offer, and whether the SRS row numbers must be the ids, is still open.

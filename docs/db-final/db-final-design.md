@@ -1,14 +1,14 @@
 # ilmi final database design (modular)
 
-**Status:** design **approved** (all items in section 12 confirmed on 2026-11-26). **Revision 2 (2026-11-26):** Users & Identity now uses ASP.NET Core Identity in a **hybrid** form (decisions D1-D12 in [db-identity-reuse-analysis.md](db-identity-reuse-analysis.md), all confirmed). **Revision 2 amendment (2026-11-28):** `users.user_kind` → `user_type`; profile `user_type` → `life_stage`; profile `user_kind` removed; `notify_ilmi_special_needs` moved to `user_settings`; `rules` gains `user_type`, `age_from`, `age_to` (section 13). Not implemented yet. Build plan: [db-implementation-plan.md](db-implementation-plan.md). Column-by-column explanations: [db-table-reference.md](db-table-reference.md).
+**Status:** design **approved** (all items in section 12 confirmed on 2026-11-26). **Revision 2 (2026-11-26):** Users & Identity now uses ASP.NET Core Identity in a **hybrid** form (decisions D1-D12 in [db-identity-reuse-analysis.md](db-identity-reuse-analysis.md), all confirmed). **Revision 2 amendment (2026-11-28):** `users.user_kind` → `user_type`; profile `user_type` → `life_stage`; profile `user_kind` removed; `notify_ilmi_special_needs` moved to `user_settings`; `rules` gains `user_type`, `age_from`, `age_to` (section 13). **Revision 3 (2026-12-01):** new general `platform.attachments` table; `support.ticket_attachments` becomes a link table (section 14). Not implemented yet. Build plan: [db-implementation-plan.md](db-implementation-plan.md). Column-by-column explanations: [db-table-reference.md](db-table-reference.md).
 **Built from:** DD ([database-design.md](../database/database-design.md), rev 3) and P1 ([ilmi-phase1-analysis-and-db-plan.md](../database/ilmi-phase1-analysis-and-db-plan.md), rev 4).
 The comparison and conflict list are in [db-comparison.md](db-comparison.md); diagrams in [db-diagrams.md](db-diagrams.md).
 
-**Shape:** one SQL Server database, **6 modules = 6 schemas = 6 DbContexts = 6 migration histories**, **42 tables** (38 in revision 1).
+**Shape:** one SQL Server database, **6 modules = 6 schemas = 6 DbContexts = 6 migration histories**, **43 tables** (38 in revision 1, 42 in revision 2).
 
 | # (build order) | Module | Schema | DbContext | Tables |
 |---|---|---|---|---|
-| 1 | Platform | `platform` | `PlatformDbContext` | 2 |
+| 1 | Platform | `platform` | `PlatformDbContext` | 3 |
 | 2 | Users & Identity | `users` | `UsersIdentityDbContext` (an `IdentityDbContext`) | 20 (7 from Identity + 13 custom) |
 | 3 | Notifications | `notifications` | `NotificationsDbContext` | 4 |
 | 4 | Family | `family` | `FamilyDbContext` | 1 |
@@ -30,7 +30,7 @@ The comparison and conflict list are in [db-comparison.md](db-comparison.md); di
 | Text | `nvarchar` for user text or Arabic; `varchar` for codes, hashes, tokens and ASCII. Field max 250, text area max 2500 (SRS). | P1 |
 | Collation | Database default case-insensitive (`Latin1_General_100_CI_AS_SC_UTF8` or `..._CI_AS_SC`). `qr_code` uses `Latin1_General_100_BIN2`. | P1 |
 | Secrets | Never stored in clear: password as an adaptive hash; OTP and refresh token as `binary(32)` HMAC/SHA-256; pending data as `varbinary(max)` ciphertext. | DD |
-| Delete behaviour | `RESTRICT` (EF `DeleteBehavior.Restrict`) by default; `CASCADE` only for owned children (translations, attachments, accessibility needs); `SET NULL` only where stated. Users are never hard-deleted in Phase 1. | DD |
+| Delete behaviour | `RESTRICT` (EF `DeleteBehavior.Restrict`) by default; `CASCADE` only for owned children (translations, attachment link rows such as `ticket_attachments`, accessibility needs); `SET NULL` only where stated. Users are never hard-deleted in Phase 1. | DD |
 | JSON | `nvarchar(max)` + `CHECK (ISJSON(col) = 1)`. | both |
 | Platform | SQL Server 2019+ / Azure SQL (filtered indexes, `ISJSON`, UTF-8 collations). TDE (AES-256) at rest; Dynamic Data Masking on email and mobile columns. | P1 |
 
@@ -53,8 +53,10 @@ The comparison and conflict list are in [db-comparison.md](db-comparison.md); di
 | `support_tickets.user_id` (null = guest), `support_tickets.mobile_country_id` | Support | Users & Identity `users.id`; Platform `country_calling_codes.id` | yes / no |
 | `onboarding_completions.user_id` (null = guest) | Cms | Users & Identity `users.id` | yes |
 | `system_settings.updated_by_user_id` | Platform | Users & Identity `users.id` | yes |
+| `attachments.uploaded_by_user_id` (null = guest), `attachments.deleted_by_user_id` | Platform | Users & Identity `users.id` | yes |
+| `ticket_attachments.attachment_id` | Support | Platform `attachments.id` | no |
 
-Platform depends on nobody in the database. Users & Identity references only Platform (country) and Family (history only). Everything else points at `users.id`.
+Platform depends on nobody in the database (its user columns are audit back-references only). Users & Identity references only Platform (country) and Family (history only). Everything else points at `users.id`.
 
 ## 3. Users, roles and ASP.NET Core Identity
 
@@ -96,7 +98,7 @@ Three concepts that must never be merged:
 
 ## 4. Module 1: Platform (schema `platform`)
 
-**Purpose:** runtime configuration and shared reference data. No dependencies, so it is built first; every other module reads its settings through `Platform.Contracts`.
+**Purpose:** runtime configuration, shared reference data and the shared file catalogue (`attachments`). No dependencies, so it is built first; every other module reads its settings through `Platform.Contracts`.
 
 ### platform.system_settings
 | Column | Type | Null | Key | Notes |
@@ -136,6 +138,32 @@ Three concepts that must never be merged:
 | is_active | bit | no | | |
 
 Indexes: UQ `name_en`; filtered UQ `(is_default) WHERE is_default = 1`.
+
+### platform.attachments (revision 3, 2026-12-01)
+One row per uploaded file, for any module. The file itself is in object storage; this table holds its metadata. A module attaches files through its **own link table** (for example `support.ticket_attachments`), never through an `entity_type` / `entity_id` pair (section 14.2).
+
+| Column | Type | Null | Key | Notes |
+|---|---|---|---|---|
+| id | uniqueidentifier | no | PK | app-generated sequential GUID |
+| original_file_name | nvarchar(255) | no | | name as uploaded; display only |
+| stored_file_name | nvarchar(255) | no | | name generated by the app (GUID + extension); never the user's name |
+| file_extension | varchar(10) | no | | lower case, no dot; the allowed list is per module (application) |
+| content_type | varchar(150) | no | | MIME type |
+| size_bytes | bigint | no | | CHECK `> 0`; the maximum is per module (application) |
+| storage_path | nvarchar(500) | no | UQ | location in object storage (was `ticket_attachments.storage_key`) |
+| sha256 | binary(32) | yes | | optional content hash |
+| uploaded_by_user_id | uniqueidentifier | yes | | **logical →** users.users; null = guest or system |
+| uploaded_at | datetime2(3) | no | | default `SYSUTCDATETIME()`; plays the role of `created_at` |
+| is_deleted | bit | no | | default `0`; soft delete |
+| deleted_at | datetime2(3) | yes | | |
+| deleted_by_user_id | uniqueidentifier | yes | | **logical →** users.users |
+
+Constraints: `CK_attachments_size_bytes` (`size_bytes > 0`); `CK_attachments_soft_delete` (`(is_deleted = 0 AND deleted_at IS NULL AND deleted_by_user_id IS NULL) OR (is_deleted = 1 AND deleted_at IS NOT NULL)`).
+Indexes: UQ `storage_path`; IX `(uploaded_by_user_id, uploaded_at DESC)`; filtered IX `(sha256) WHERE sha256 IS NOT NULL`; filtered IX `(deleted_at) WHERE is_deleted = 1` for the storage clean-up job.
+No `updated_at` / `row_version`: the row is written once; the only later change is the soft delete.
+**Contracts:** `Platform.Contracts` exposes `IAttachmentDirectory` (for example `GetAsync(attachmentId)`, which returns the metadata, or null when the row is missing or soft-deleted). Because `support.ticket_attachments.attachment_id` has **no FK** (cross-module rule 1), Support **must** call it before it inserts a link row (section 9). Any future module that links files uses the same interface.
+
+> **بالمصري:** ده جدول عام لأي فايل بيترفع على السيستم، من أي موديول. كل صف = فايل واحد. الفايل نفسه متخزن برّه الداتابيز (object storage)، والجدول بيشيل بياناته بس: الاسم الأصلي (`original_file_name`)، الاسم اللي الأبلكيشن خزّنه بيه (`stored_file_name`)، الامتداد، النوع (`content_type`)، الحجم بالبايت، مكانه في الـ storage (`storage_path`)، والـ hash لو موجود. `uploaded_by_user_id` بيقول مين رفعه، وبيبقى NULL لو ضيف. مفيش عليه FK لإن جدول `users` في schema تانية، فالأبلكيشن هو اللي بيتأكد. المسح هنا soft delete (`is_deleted` و`deleted_at` و`deleted_by_user_id`)، يعني الصف بيتعلّم إنه اتمسح من غير ما يتشال، وبعدين job بيمسح الفايل الحقيقي من الـ storage. الموديولات التانية بتتأكد إن الفايل موجود عن طريق `IAttachmentDirectory` في `Platform.Contracts`.
 
 ---
 
@@ -512,7 +540,7 @@ Every cache root table has: `source_id` (UQ), `source_hash varchar(64)`, `is_pub
 
 ## 9. Module 6: Support (schema `support`)
 
-**Purpose:** Contact Us tickets (web, UC019). Submit-only in Phase 1. It depends on nothing at runtime except optional user ids, so it is built last.
+**Purpose:** Contact Us tickets (web, UC019). Submit-only in Phase 1. It depends on nothing at runtime except optional user ids and the Platform file catalogue (`platform.attachments`, through `IAttachmentDirectory`), so it is built last.
 
 #### support.ticket_types (DDL01, 5 rows)
 `id smallint PK`, `code varchar(30) UQ`, `name_en`, `name_ar nvarchar(100)`, `sort_order smallint`, `is_active bit`.
@@ -541,18 +569,24 @@ Every cache root table has: `source_id` (UQ), `source_hash varchar(64)`, `is_pub
 Sequence `support.ticket_number_seq`: `START WITH 10000 MINVALUE 10000 MAXVALUE 99999 NO CYCLE` (fails safely when exhausted, Q3). Indexes: UQ `ticket_number`; IX `(user_id, submitted_at DESC)`; IX `(email)`.
 
 #### support.ticket_attachments
+**Link table since revision 3.** Links a ticket to files in `platform.attachments`. The file metadata (name, extension, type, size, hash, storage location) moved to `platform.attachments` (section 4).
+
 | Column | Type | Null | Key | Notes |
 |---|---|---|---|---|
-| id | uniqueidentifier | no | PK | |
-| ticket_id | uniqueidentifier | no | FK → support_tickets | CASCADE |
+| ticket_id | uniqueidentifier | no | PK (1 of 2), FK → support_tickets | CASCADE |
+| attachment_id | uniqueidentifier | no | PK (2 of 2), UQ | **logical →** platform.attachments (no FK); one file belongs to one ticket only |
 | attachment_no | tinyint | no | | CHECK 1-5; UQ (ticket_id, attachment_no) enforces max 5 |
-| file_name | nvarchar(255) | no | | |
-| file_extension | varchar(5) | no | | CHECK `jpg, jpeg, png, pdf, pptx, doc, docx` (G11) |
-| content_type | varchar(150) | no | | |
-| size_bytes | int | no | | CHECK `<= 3145728` |
-| sha256 | binary(32) | no | | UQ (ticket_id, sha256) |
-| storage_key | nvarchar(500) | no | | file in object storage |
-| created_at | datetime2(3) | no | | |
+| created_at | datetime2(3) | no | | when the file was linked |
+
+Keys and indexes: PK `(ticket_id, attachment_id)`; UQ `(attachment_id)`; UQ `(ticket_id, attachment_no)`; `CK_ticket_attachments_attachment_no` (`BETWEEN 1 AND 5`).
+Delete: deleting a ticket cascades to its link rows only. The `platform.attachments` rows stay; Support soft-deletes them through `Platform.Contracts` (tickets are not deleted in Phase 1).
+**Checks done by the application before a link row is inserted** (2-4 were database constraints before revision 3):
+1. `IAttachmentDirectory.GetAsync(attachmentId)` returns a row that is not soft-deleted. This replaces the missing FK.
+2. `file_extension` is one of `jpg, jpeg, png, pdf, pptx, doc, docx` (G11) and `size_bytes <= support.attachment_max_mb` (3 MB).
+3. At most `support.attachment_max_count` (5) files per ticket. The `attachment_no` CHECK still guards this in the database.
+4. The same `sha256` is not already linked to the same ticket (was UQ `(ticket_id, sha256)`).
+
+> **بالمصري:** الجدول ده بقى "جدول ربط" وبس: بيقول الفايل الفلاني تبع التذكرة الفلانية. بيانات الفايل نفسها اتنقلت لـ `platform.attachments`. `ticket_id` عليه FK عادي لإنه في نفس الـ schema، ولو التذكرة اتمسحت صفوف الربط بتتمسح معاها (CASCADE). `attachment_id` من غير FK لإنه بيشاور على schema تانية، وعشان كده Support لازم الأول يسأل Platform عن طريق `IAttachmentDirectory`: "الفايل ده موجود ومش ممسوح؟". `attachment_no` هو رقم الفايل من 1 لـ 5، ولسه بيمنع إن التذكرة يبقى ليها أكتر من 5 فايلات. الـ UQ على `attachment_id` معناه إن الفايل الواحد ميتربطش بتذكرتين. أما قيود الامتدادات والـ 3 ميجا ومنع تكرار نفس الفايل في نفس التذكرة، فدي بقت شغل الأبلكيشن.
 
 ---
 
@@ -610,6 +644,7 @@ with `MigrationsHistoryTable("__EFMigrationsHistory", "<schema>")` and `HasDefau
 | F24 | **Amendment 2026-11-28:** `users.user_kind` → `user_type`; profile `user_type` → `life_stage`; profile `user_kind` and the composite FK removed (External-only becomes an application rule) | changed | changed | Requested naming; section 13 |
 | F25 | **Amendment 2026-11-28:** `notify_ilmi_special_needs` moved from the profile to `user_settings` | changed | changed | All user consents and preferences in one table |
 | F26 | **Amendment 2026-11-28:** `rules.user_type`, `age_from`, `age_to` with `CK_rules_age_range` | **added** | **added** | Rule data describes its own scope and age band; Rules stay custom, not Identity roles |
+| F27 | **Revision 3 (2026-12-01):** general `platform.attachments`; `support.ticket_attachments` becomes a link table; one link table per owning entity (no polymorphic `entity_type` / `entity_id`) | **changed** | **changed** | Reusable file metadata for future modules; link tables keep real FKs and per-module rules (section 14) |
 
 ---
 
@@ -668,3 +703,36 @@ A4, A6, A7 and A8 were **confirmed as written on 2026-11-28**. A5 was withdrawn 
 | A6 | Parent is seeded `External`, RegistrationOfficer `Internal`. This does not change Q-F9 (no Rule is assigned to Internal users for now); it only records whom the Rule is for. |
 | A7 | The DB no longer guarantees "profile only for External users" (R2-2) or "Rule `user_type` = user `user_type`". Both are application rules checked by the integrity job. If a DB guarantee is wanted again without the removed column, the options are a trigger (against the conventions) or adding `user_type` back to the child table. |
 | A8 | `rules.age_from`/`age_to` duplicate the 13 and 17 hard-coded in the computed columns `teen_from_date`/`adult_from_date`. They must be changed together. |
+
+---
+
+## 14. Revision 3 (2026-12-01): general attachments — change log
+
+> **بالمصري، باختصار:** عملنا جدول عام للفايلات اسمه `platform.attachments` أي موديول يقدر يستخدمه، و`support.ticket_attachments` بقى جدول ربط بين التذكرة والفايل. السبب إن بيانات الفايل (الاسم، النوع، الحجم، المكان، الـ hash، مين رفعه) هي هي في أي مكان، فبدل ما كل موديول يعمل نسخة منها، بنكتبها مرة واحدة. والقاعدة "مفيش FK بين schemas" فضلت زي ما هي: الربط بين Support وPlatform logical، والأبلكيشن هو اللي بيتأكد منه عن طريق `IAttachmentDirectory`.
+
+### 14.1 Changes
+
+| # | Table | Change | Why |
+|---|---|---|---|
+| R3-1 | `platform.attachments` | **New table** (section 4): file metadata + soft delete. Platform goes from 2 to 3 tables; total 42 → 43 | One reusable file catalogue. Platform is the shared module every other module already reads through `Platform.Contracts` |
+| R3-2 | `support.ticket_attachments` | Becomes a link table: `id`, `file_name`, `file_extension`, `content_type`, `size_bytes`, `sha256`, `storage_key` **removed**; `attachment_id` **added**; PK is now `(ticket_id, attachment_id)` | The metadata lives once, in `platform.attachments` |
+| R3-3 | `support.ticket_attachments` | The extension and size CHECKs and UQ `(ticket_id, sha256)` move to the application (section 9) | Those columns are no longer in this table; the limits are Support's own rules (G11, `support.attachment_max_*` settings) |
+| R3-4 | Cross-module references (2.1) | Added `attachments.uploaded_by_user_id` and `attachments.deleted_by_user_id` → users; `ticket_attachments.attachment_id` → platform.attachments | Cross-module rule 1: logical references only |
+| R3-5 | `Platform.Contracts` | New `IAttachmentDirectory` | Replaces the missing FK: Support checks that the attachment exists and is not deleted before it links it (cross-module rule 3) |
+
+Renamed while moving: `storage_key` → `attachments.storage_path`; `file_name` → `attachments.original_file_name`; the upload time `created_at` → `attachments.uploaded_at` (the link table keeps its own `created_at`). `size_bytes` widens from `int` to `bigint` and `file_extension` from `varchar(5)` to `varchar(10)` so other modules can use larger files and other types.
+Not affected: `support.support_tickets` (columns unchanged), `platform.system_settings` (same keys; `support.attachment_max_count` / `_max_mb` are now the only place the limits live), `users.avatars.image_key` (a static app asset, not an uploaded file).
+
+### 14.2 Reuse by other modules
+
+A module that needs files adds its own link table in its own schema with the same shape: `<owner>_id` (FK to the owner, CASCADE) + `attachment_id` (logical → `platform.attachments`, UQ) + any module-specific columns (position, caption). It validates `attachment_id` through `IAttachmentDirectory`.
+
+The polymorphic alternative (one table with `entity_type` + `entity_id`) was rejected: `entity_id` can have no FK, so CASCADE and per-module limits cannot be enforced, orphans are likely, and `entity_type` would tie the shared table to every module's names.
+
+### 14.3 Assumptions and open points
+
+| # | Item |
+|---|---|
+| A9 | **Orphan files.** A file can be uploaded and never linked (the user leaves the form), or its link can be removed. Platform cannot see link tables in other schemas. Proposed: the owning module soft-deletes the attachment through `Platform.Contracts` when it removes a link, and a clean-up job removes never-linked uploads older than a configurable age. The exact rule is decided when the Worker jobs are built. |
+| A10 | Guest uploads have `uploaded_by_user_id = NULL`. Making sure a guest links only files they uploaded is an application concern (for example a short-lived upload token); nothing is stored for it in this design. |
+| A11 | No migration is written for this revision. Support's `InitialSupport` does not exist yet, so the link table goes straight into it. Platform's `InitialPlatform` must be regenerated with the new table (its files were lost anyway; see [db-implementation-plan.md](db-implementation-plan.md)). |

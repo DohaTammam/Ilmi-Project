@@ -22,7 +22,7 @@ Arrows point **from** the referencing module **to** the module it references by 
 
 ```mermaid
 flowchart LR
-  PLT["1 Platform<br/>schema platform<br/>2 tables"]
+  PLT["1 Platform<br/>schema platform<br/>3 tables"]
   UI["2 Users and Identity<br/>schema users<br/>20 tables (7 from ASP.NET Identity)"]
   NOT["3 Notifications<br/>schema notifications<br/>4 tables"]
   FAM["4 Family<br/>schema family<br/>1 table"]
@@ -31,12 +31,12 @@ flowchart LR
 
   UI -- "mobile_country_id" --> PLT
   UI -. "related_family_link_id (history only)" .-> FAM
-  PLT -. "updated_by_user_id" .-> UI
+  PLT -. "updated_by / uploaded_by / deleted_by user ids" .-> UI
   NOT -- "user_id" --> UI
   FAM -- "guardian / dependent user ids" --> UI
   CMS -- "onboarding user_id (null = guest)" --> UI
   SUP -- "user_id (null = guest)" --> UI
-  SUP -- "mobile_country_id" --> PLT
+  SUP -- "mobile_country_id, attachment_id" --> PLT
 ```
 
 Solid arrows are the main dependencies; dotted arrows are informational back-references (audit, history) that do not affect build order.
@@ -70,9 +70,30 @@ erDiagram
     smallint sort_order
     bit is_active
   }
+  attachments {
+    uniqueidentifier id PK
+    nvarchar(255) original_file_name
+    nvarchar(255) stored_file_name
+    varchar(10) file_extension "lower case, no dot"
+    varchar(150) content_type
+    bigint size_bytes "CHECK > 0"
+    nvarchar(500) storage_path UK
+    binary(32) sha256 "null"
+    uniqueidentifier uploaded_by_user_id "null = guest; logical -> users.users"
+    datetime2(3) uploaded_at
+    bit is_deleted "soft delete"
+    datetime2(3) deleted_at "null"
+    uniqueidentifier deleted_by_user_id "null; logical -> users.users"
+  }
+  UI_users {
+    uniqueidentifier id PK "owned by Users and Identity"
+  }
+  UI_users |o..o{ attachments : "logical uploaded_by_user_id, null = guest"
 ```
 
-Two standalone tables; no foreign keys.
+Three standalone tables; no foreign keys. `attachments` (revision 3) is the shared file catalogue; modules link to it from their own link tables (for example `support.ticket_attachments`, b7) and check it through `IAttachmentDirectory` in `Platform.Contracts`.
+
+> **بالمصري:** `attachments` جدول عام فيه بيانات كل فايل اترفع (الاسم، النوع، الحجم، المكان، مين رفعه)، والفايل نفسه في الـ storage. الخط المنقط معناه إن `uploaded_by_user_id` بيشاور على `users` من غير FK.
 
 ---
 
@@ -573,12 +594,16 @@ erDiagram
   support_tickets ||--o{ ticket_attachments : "1 : 0..5, cascade"
   UI_users |o..o{ support_tickets : "logical user_id, null = guest"
   PLT_country_calling_codes ||..o{ support_tickets : "logical mobile_country_id"
+  PLT_attachments ||..o| ticket_attachments : "logical attachment_id, UQ"
 
   UI_users {
     uniqueidentifier id PK "owned by Users and Identity"
   }
   PLT_country_calling_codes {
     smallint id PK "owned by Platform"
+  }
+  PLT_attachments {
+    uniqueidentifier id PK "owned by Platform (file metadata)"
   }
   ticket_types {
     smallint id PK
@@ -614,24 +639,22 @@ erDiagram
     rowversion row_version
   }
   ticket_attachments {
-    uniqueidentifier id PK
-    uniqueidentifier ticket_id FK
+    uniqueidentifier ticket_id PK,FK "cascade"
+    uniqueidentifier attachment_id PK,UK "logical -> platform.attachments"
     tinyint attachment_no "1-5; UQ with ticket"
-    nvarchar(255) file_name
-    varchar(5) file_extension "jpg jpeg png pdf pptx doc docx"
-    varchar(150) content_type
-    int size_bytes "max 3 MB"
-    binary(32) sha256 "UQ with ticket"
-    nvarchar(500) storage_key
     datetime2(3) created_at
   }
 ```
+
+Since revision 3 `ticket_attachments` is a link table. The file details (name, extension, type, size, hash, storage path) are in `platform.attachments` (b1). Support checks extension (G11), size (3 MB) and duplicate hashes in the application, and checks that the attachment exists through `IAttachmentDirectory`, because `attachment_id` has no FK.
+
+> **بالمصري:** `ticket_attachments` بقى بيربط التذكرة بالفايل وبس. الخط الصلب من `support_tickets` معناه FK حقيقي وCASCADE. الخط المنقط من `PLT_attachments` معناه إن الربط logical من غير FK، فـ Support بيتأكد إن الفايل موجود عن طريق `Platform.Contracts`.
 
 ---
 
 ## c) Full database ERD (relationships only)
 
-All 42 tables with columns would not stay readable, so this diagram shows **every table and every relationship without columns**. Columns are in section b.
+All 43 tables with columns would not stay readable, so this diagram shows **every table and every relationship without columns**. Columns are in section b.
 Logical cross-module references are dotted lines.
 
 ```mermaid
@@ -700,4 +723,16 @@ erDiagram
   users |o..o{ support_tickets : "user_id"
   users |o..o{ onboarding_completions : "user_id"
   family_links |o..o{ user_rule_history : "related link"
+  users |o..o{ attachments : "uploaded_by_user_id"
+  attachments ||..o| ticket_attachments : "attachment_id"
 ```
+
+---
+
+## Change log
+
+| Date | Revision | Diagrams changed | What changed |
+|---|---|---|---|
+| 2026-12-01 | 3 | a, b1, b7, c | New `platform.attachments` (b1, c). `ticket_attachments` is now a link table `(ticket_id, attachment_id)` with a logical link to `platform.attachments` (b7, c). Platform 2 → 3 tables; total 42 → 43. Details: [db-final-design.md](db-final-design.md) section 14. |
+
+> **بالمصري:** الرسومات اتحدّثت عشان تبيّن الجدول العام الجديد للفايلات في Platform، وإن `ticket_attachments` بقى جدول ربط. والخط المنقط بين الاتنين معناه إن مفيش FK بين الـ schemas.
