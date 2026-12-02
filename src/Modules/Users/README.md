@@ -161,7 +161,7 @@ dotnet ef database update --project src/Modules/UsersIdentity/Ilmi.Modules.Users
 |---|---|---|
 | `IIdentityEmailSender` | SMTP (`SmtpIdentityEmailSender`) once `UsersIdentity:Email:Smtp` is configured; until then it refuses to send (HTTP 503). Never logs codes or passwords | an SMTP provider account and its credentials; approved email wording; later the Notifications module (delivery outbox) |
 | `IExternalIdentityVerifier` | refuses every Google/Apple token (HTTP 503) | provider client ids and signing-key validation |
-| Mobile length per country | checked against `Platform.Contracts.ICountryDirectory` (min/max length); the catalogue of 63 countries is **not seeded yet**, so registration needs it before it can succeed against a real database | seed the SRS list DDL03 |
+| Mobile length per country | checked against `Platform.Contracts.ICountryDirectory` (min/max length); the catalogue is seeded (245 countries and territories, migration `SeedCountryCallingCodes`), so registration can succeed against a real database | confirm which countries the SRS list DDL03 (63) allows, then deactivate the rest |
 | Limits from `system_settings` | read from configuration | Platform module |
 
 ## Open decisions that affect this module
