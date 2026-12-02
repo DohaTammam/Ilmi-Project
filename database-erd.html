@@ -12,13 +12,21 @@
   .legend { font-size: 13px; color: #555; }
   #wrap { overflow: auto; padding: 16px; height: calc(100vh - 60px); }
   #erd { transform-origin: top left; }
+  .changelog { font-size: 13px; color: #333; flex-basis: 100%; }
+  .changelog summary { cursor: pointer; }
+  .changelog p { margin: 6px 0; max-width: 900px; }
 </style>
 </head>
 <body>
 <header>
   <h1>Ilmi Database ERD</h1>
   <span><button onclick="z(0.8)">-</button> <button onclick="z(1.25)">+</button> <button onclick="s=1;apply()">Reset</button></span>
-  <span class="legend">Solid lines = foreign keys inside a schema. Cross-schema user_id / mobile_country_id links are plain columns with no FK (noted in the column comments).</span>
+  <span class="legend">Solid lines = foreign keys inside a schema. Dotted line = logical cross-schema link with no FK (attachments → ticket_attachments). Other cross-schema user_id / mobile_country_id links are plain columns with no FK (noted in the column comments).</span>
+  <details class="changelog">
+    <summary>Change log</summary>
+    <p><strong>2026-12-01, revision 3:</strong> new <code>attachments</code> table (schema <code>platform</code>), the shared file catalogue, with soft delete. <code>ticket_attachments</code> became a link table: PK <code>(ticket_id, attachment_id)</code>, UQ <code>attachment_id</code>. Its file columns moved to <code>attachments</code>, and <code>storage_key</code> became <code>storage_path</code>. <code>attachment_id</code> has no FK (different schema), so Support checks it through <code>IAttachmentDirectory</code> in <code>Platform.Contracts</code>. Details: <code>docs/db-final/db-final-design.md</code> section 14.</p>
+    <p dir="rtl" lang="ar"><strong>بالمصري:</strong> ضفنا جدول عام للفايلات (<code>attachments</code>) أي موديول يقدر يستخدمه، و<code>ticket_attachments</code> بقى بيربط التذكرة بالفايل بس. الخط المنقط معناه إن الربط من غير FK لإن الجدولين في schemas مختلفة، فالأبلكيشن هو اللي بيتأكد إن الفايل موجود.</p>
+  </details>
 </header>
 <div id="wrap"><pre class="mermaid" id="erd">
 erDiagram
@@ -53,7 +61,10 @@ erDiagram
     %% ===== schema: support =====
     ticket_types ||--o{ support_tickets : typed
     ticket_statuses ||--o{ support_tickets : status
-    support_tickets ||--o{ ticket_attachments : "max 5"
+    support_tickets ||--o{ ticket_attachments : "max 5, cascade"
+
+    %% ===== cross-schema (logical, no FK) =====
+    attachments ||..o| ticket_attachments : "attachment_id, no FK"
 
     %% ===== schema: cms =====
     exhibition_nodes ||--o{ exhibition_nodes : "parent (tree)"
@@ -218,6 +229,21 @@ erDiagram
         string calling_code
         bool is_default UK
     }
+    attachments {
+        guid id PK
+        string original_file_name
+        string stored_file_name
+        string file_extension
+        string content_type
+        long size_bytes
+        string storage_path UK
+        binary32 sha256 "nullable"
+        guid uploaded_by_user_id "users, no FK; null = guest"
+        datetime uploaded_at
+        bool is_deleted
+        datetime deleted_at
+        guid deleted_by_user_id "users, no FK"
+    }
 
     %% ===== schema: notifications =====
     notification_templates {
@@ -264,11 +290,10 @@ erDiagram
         string email
     }
     ticket_attachments {
-        guid id PK
-        guid ticket_id FK
-        byte attachment_no
-        binary32 sha256
-        string storage_key
+        guid ticket_id PK,FK
+        guid attachment_id PK,UK "platform.attachments, no FK"
+        byte attachment_no "1-5"
+        datetime created_at
     }
 
     %% ===== schema: cms =====
