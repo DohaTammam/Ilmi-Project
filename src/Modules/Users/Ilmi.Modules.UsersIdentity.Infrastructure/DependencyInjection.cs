@@ -17,9 +17,12 @@ public static class DependencyInjection
     /// Migrations are never applied automatically.
     /// </summary>
     public static IServiceCollection AddUsersIdentityInfrastructure(this IServiceCollection services, string connectionString,
-        IdentityCryptoOptions crypto, IdentitySecurityOptions security)
+        IdentityCryptoOptions crypto, IdentitySecurityOptions security, SmtpEmailOptions? smtp = null)
     {
         services.TryAddSingleton(TimeProvider.System);
+        security.ValidateOtp();
+        crypto.RequireOtpKey();            // startup validation: missing or malformed secrets stop the host instead of failing at first use
+        crypto.RequirePayloadKey();
         services.AddScoped<AuditSaveChangesInterceptor>();
         services.AddDbContext<UsersIdentityDbContext>((sp, options) => options
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", UsersIdentityDbContext.Schema))
@@ -57,6 +60,15 @@ public static class DependencyInjection
         services.AddSingleton<ITokenService, TokenService>();
         services.AddSingleton<IPayloadProtector, AesGcmPayloadProtector>();
         services.AddSingleton<IQuickLoginCrypto, EcdsaQuickLoginCrypto>();
+
+        // Email: SMTP when UsersIdentity:Email:Smtp:Host is set (validated now, so a bad setting stops the host), otherwise the
+        // placeholder that refuses to send. A host (or the Notifications module) can still register its own IIdentityEmailSender first.
+        if (smtp is { IsConfigured: true })
+        {
+            smtp.Validate();
+            services.TryAddSingleton(smtp);
+            services.TryAddSingleton<IIdentityEmailSender, SmtpIdentityEmailSender>();
+        }
 
         // External integrations that still need configuration. A host (or the Notifications module) overrides these.
         services.TryAddSingleton<IIdentityEmailSender, UnconfiguredEmailSender>();

@@ -944,7 +944,8 @@ The last four columns (`provider_email`, `is_private_relay`, `created_at`, `last
 | `resend_count` | `tinyint` | No | No | No | `0` | How many times the user asked to resend. Limited by `otp.max_resends`. |
 | `consumed_at` | `datetime2(3)` | No | No | Yes | Not Specified | When the code was used successfully. A consumed code cannot be used again (single use). NULL = not used yet. |
 | `pending_payload` | `varbinary(max)` | No | No | Yes | Not Specified | **Encrypted** form data waiting for the code (for example the registration form). Cleared once used. NULL when there is nothing to keep. |
-| `created_at` | `datetime2(3)` | No | No | No | SYSUTCDATETIME() (section 0.2) | When the code was sent. |
+| `created_at` | `datetime2(3)` | No | No | No | SYSUTCDATETIME() (section 0.2) | When the challenge was created (the first code was sent). |
+| `last_sent_at` | `datetime2(3)` | No | No | No | SYSUTCDATETIME() | When a code was last sent for this challenge: creation or the latest resend. Drives the resend cooldown and the request-window limit. Added by migration `AddOtpChallengeLastSentAt` (existing rows are set to `created_at`). |
 
 **Constraints:**
 
@@ -952,7 +953,7 @@ The last four columns (`provider_email`, `is_private_relay`, `created_at`, `last
 
 **Indexes:**
 
-IX `(target_email, purpose, created_at DESC)` to find the latest challenge for an address; IX `(expires_at)` for the clean-up job; IX `(user_id)` for the FK.
+IX `(target_email, purpose, created_at DESC)` to find the latest challenge for an address; IX `(target_email, last_sent_at)` to count the codes sent to an address in the request window; IX `(expires_at)` for the clean-up job; IX `(user_id)` for the FK.
 
 **Relationships:**
 
@@ -962,9 +963,9 @@ IX `(target_email, purpose, created_at DESC)` to find the latest challenge for a
 
 - **Primary key:** `PK_otp_challenges` (id)
 - **Foreign keys:** `FK_otp_challenges_users_initiated_by_user_id` (initiated_by_user_id) → `users.users(id)` NO ACTION; `FK_otp_challenges_users_user_id` (user_id) → `users.users(id)` NO ACTION
-- **Other indexes:** `ix_otp_challenges_expires_at` (expires_at); `ix_otp_challenges_initiated_by_user_id` (initiated_by_user_id) — **not in the design (supports a foreign key)**; `ix_otp_challenges_target_purpose_created` (target_email, purpose, created_at DESC); `ix_otp_challenges_user_id` (user_id)
+- **Other indexes:** `ix_otp_challenges_expires_at` (expires_at); `ix_otp_challenges_initiated_by_user_id` (initiated_by_user_id) — **not in the design (supports a foreign key)**; `ix_otp_challenges_target_last_sent` (target_email, last_sent_at) — **not in the design (request-window limit)**; `ix_otp_challenges_target_purpose_created` (target_email, purpose, created_at DESC); `ix_otp_challenges_user_id` (user_id)
 - **CHECK constraints:** `ck_otp_challenges_purpose`
-- **Column defaults:** `attempt_count` = `0`; `resend_count` = `0`; `created_at` = `SYSUTCDATETIME()`
+- **Column defaults:** `attempt_count` = `0`; `resend_count` = `0`; `created_at` = `SYSUTCDATETIME()`; `last_sent_at` = `SYSUTCDATETIME()`
 
 <a id="t-users_verification_lockouts"></a>
 ### 2.14 `users.verification_lockouts`

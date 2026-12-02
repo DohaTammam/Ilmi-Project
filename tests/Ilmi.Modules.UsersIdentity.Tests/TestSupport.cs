@@ -102,7 +102,7 @@ public sealed class TestApp : IAsyncDisposable
 
     public TestApp(SqlServerFixture db, Action<IdentitySecurityOptions>? tweak = null)
     {
-        Options = new IdentitySecurityOptions();
+        Options = new IdentitySecurityOptions { OtpResendCooldownSeconds = 0 };   // existing flows send back to back; cooldown tests set it explicitly
         tweak?.Invoke(Options);
         var services = new ServiceCollection();
         services.AddLogging();

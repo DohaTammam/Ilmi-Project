@@ -57,6 +57,87 @@ Use cases depend only on the `IUserAccountManager` port, implemented in Infrastr
 
 Account deactivation/activation and the administrative access gate exist as Application commands but are not exposed over HTTP until the internal authorization model is defined.
 
+## One-time codes (OTP)
+
+All email one-time codes go through one service, `OtpService` (`Application/Common`). Registration, login, password reset, dependent creation and email change call it; no handler generates, hashes or verifies a code itself. Delivery is separate: the service only calls the `IIdentityEmailSender` port.
+
+| Piece | Layer | Responsibility |
+|---|---|---|
+| `OtpChallenge`, `VerificationLockout`, `OtpPurpose` | Domain | one row per code (`users.otp_challenges`), the per-email failure lock, the purposes `Registration`, `Login`, `PasswordReset`, `DependentCreation`, `EmailChange` |
+| `OtpService` | Application | `IssueAsync`, `VerifyAsync`, `ResendAsync`: cooldown, request limit, supersede, attempt limit, single use |
+| `IOtpRepository` | Application port | lookups plus the atomic `TryConsumeAsync`, `SupersedeActiveAsync`, `CountRecentSendsAsync` |
+| `IOtpCodeService` | Application port | `GenerateCode`, `Hash` (HMAC) |
+| `OtpCodeService` | Infrastructure | `RandomNumberGenerator` codes; HMAC-SHA-256 keyed with `UsersIdentity:Crypto:OtpHmacKey`, bound to purpose + normalised email + code |
+| `IIdentityEmailSender` | Application port | `SendOtpAsync(email, purpose, code, lifetime)` |
+
+```text
+(every step below runs inside the per-email lock)
+Issue   lockout? -> cooldown? -> request limit? -> supersede older open codes -> generate -> store HMAC -> save -> email
+Resend  lockout? -> row exists and open? -> resend limit? -> cooldown? -> request limit? -> new code on the SAME row -> save -> email
+Verify  lockout? -> latest row usable (open, not expired)? -> constant-time HMAC compare
+          wrong : attempt + lockout counter (a locked-out row is consumed)
+          right : atomic UPDATE ... WHERE consumed_at IS NULL AND expires_at > now  (1 row = success, 0 rows = lost the race)
+```
+
+Rules:
+
+- **Concurrency.** Every issue, resend and verify for one email runs in one transaction that first takes a per-email lock (`sp_getapplock`, owner = transaction, resource = the same hashed scope key as the lockout row; `IOtpRepository.LockVerificationScopeAsync`) and then reads its state fresh. Parallel requests for one email therefore run one after another, so a failed attempt is counted exactly once, `OtpMaxAttempts` cannot be overshot, the cooldown and the request limit cannot be bypassed, and a right code cannot win after a parallel request has set the lock. Requests for different emails do not wait for each other. The lock needs no extra table or column and is released at commit or rollback; waiting is limited to 15 seconds. The email is sent after the commit.
+- **Single use.** Consumption is also one conditional `UPDATE ... WHERE consumed_at IS NULL AND expires_at > now`, the final guard: exactly one request gets the result, the other receives `otp.invalid_or_expired`.
+- **Cooldown.** A new code for the same email and purpose (a fresh issue or a resend) is refused with `otp.resend_cooldown` until `OtpResendCooldownSeconds` have passed since the last send. A consumed challenge does not block a new one.
+- **Request limit.** At most `OtpMaxRequests` codes per email address (all purposes together) within `OtpRequestWindowMinutes`, otherwise `otp.request_limit_reached`. A challenge counts its creation plus its resends, so the count is a conservative upper bound.
+- **Supersede policy.** Issuing a new code consumes every earlier open challenge of the same email and purpose. A resend instead re-issues the code on the same row (`resend_count` + 1), so failed attempts are never reset by asking for a new code.
+- **Attempts.** `OtpMaxAttempts` failures per email (shared by all purposes) lock verification and new codes for `OtpLockMinutes` (`otp.locked`).
+- **Password reset never discloses** the cooldown or the request limit: only a lock is reported, an unknown address gets the same success.
+- Codes are never logged or returned; only the keyed hash is stored. Failure answers are the same for unknown, expired, used and wrong codes.
+
+Settings (`UsersIdentity:Security`, defaults shown). They are validated when the host starts: an out-of-range value, or a missing or malformed crypto key, stops the application with a message that names the setting.
+
+| Key | Default | Allowed |
+|---|---|---|
+| `OtpLength` | 4 | 4 to 9 |
+| `OtpExpirySeconds` | 180 | 30 to 3600 |
+| `OtpMaxAttempts` | 5 | 1 to 100 |
+| `OtpLockMinutes` | 10 | 1 to 1440 |
+| `OtpMaxResends` | 3 | 0 to 100 |
+| `OtpResendCooldownSeconds` | 60 | 0 (off) to `OtpExpirySeconds` |
+| `OtpMaxRequests` | 5 | 1 to 1000 |
+| `OtpRequestWindowMinutes` | 10 | 1 to 1440 |
+
+The HMAC key is a secret and is never in `appsettings.json`: `UsersIdentity:Crypto:OtpHmacKey` (Base64, at least 32 bytes) comes from user-secrets or an environment variable.
+
+**Using it from a new use case.** Inject `OtpService`, call `IssueAsync(purpose, email, userId, initiatedBy, encryptedPayload, ct)` and return its `Result`, then `VerifyAsync(purpose, email, code, ct)`, which yields the user id and the (still encrypted) payload. Add a value to `OtpPurpose` only for a genuinely new purpose (it is part of the HMAC input and of the `ck_otp_challenges_purpose` check, so it needs a migration). Do not add controllers for the OTP service itself; reuse `POST /api/auth/otp/resend`.
+
+**Email delivery (SMTP).** `IIdentityEmailSender` is implemented by `SmtpIdentityEmailSender` (`Infrastructure/ExternalServices/SmtpEmailSender.cs`, MailKit). It is registered only when `UsersIdentity:Email:Smtp:Host` is set; otherwise the module keeps `UnconfiguredEmailSender` (HTTP 503). SMTP was chosen because every transactional provider (Amazon SES, SendGrid, Postmark, Mailgun, Microsoft 365) offers it, so the production vendor is a configuration choice, and development can use a local catcher (Mailpit, Papercut) with no account. Subjects and bodies are in `IdentityEmailContent`, apart from the OTP rules. A failed send is raised as `ExternalIntegrationException` (HTTP 503, the cause kept on `InnerException`) so a code that was never sent is not reported as sent; the code and password never appear in a log, an exception message or an error response. Settings are validated at startup (the host stops with a message naming the setting).
+
+| Key | Default | Secret |
+|---|---|---|
+| `UsersIdentity:Email:Smtp:Host` | empty (= not configured) | no |
+| `UsersIdentity:Email:Smtp:Port` | 587 | no |
+| `UsersIdentity:Email:Smtp:Security` | `StartTls` (`SslOnConnect`, `None`) | no |
+| `UsersIdentity:Email:Smtp:FromAddress` | required when Host is set | no |
+| `UsersIdentity:Email:Smtp:FromName` | `Ilmi` | no |
+| `UsersIdentity:Email:Smtp:TimeoutSeconds` | 30 | no |
+| `UsersIdentity:Email:Smtp:UserName`, `:Password` | none (set both or neither; refused with `Security = None`) | **yes** |
+
+Configure real delivery (nothing below is committed):
+
+```powershell
+# once: dotnet user-secrets init --project src/Host/Ilmi.Api
+# development: local catcher, no credentials (for example Mailpit: SMTP on 1025, inbox on http://localhost:8025)
+dotnet user-secrets set "UsersIdentity:Email:Smtp:Host" "localhost" --project src/Host/Ilmi.Api
+dotnet user-secrets set "UsersIdentity:Email:Smtp:Port" "1025" --project src/Host/Ilmi.Api
+dotnet user-secrets set "UsersIdentity:Email:Smtp:Security" "None" --project src/Host/Ilmi.Api
+dotnet user-secrets set "UsersIdentity:Email:Smtp:FromAddress" "no-reply@ilmi.local" --project src/Host/Ilmi.Api
+
+# production: environment variables (double underscore = ":")
+UsersIdentity__Email__Smtp__Host=<provider SMTP host>
+UsersIdentity__Email__Smtp__FromAddress=<a sender address the provider has verified>
+UsersIdentity__Email__Smtp__UserName=<provider SMTP user>
+UsersIdentity__Email__Smtp__Password=<provider SMTP password or API key>
+```
+
+The sender domain must be verified with the provider (SPF/DKIM) or mail will be rejected or land in spam. The wording of the emails is a minimal English placeholder: the approved texts (and Arabic) still have to be supplied, then changed only in `IdentityEmailContent`. The Notifications module is expected to take over delivery (outbox) later by registering its own `IIdentityEmailSender`. No SMS delivery exists: a future mobile verification would add a second sender port and a channel on the challenge, which is a separate decision.
+
 ## Configuration
 
 | Key | Purpose |
@@ -64,7 +145,8 @@ Account deactivation/activation and the administrative access gate exist as Appl
 | `ConnectionStrings:UsersIdentity` | SQL Server connection. Development uses LocalDB `(localdb)\MSSQLLocalDB`, database `Ilmi`, integrated Windows authentication (no credentials) from `src/Host/Ilmi.Api/appsettings.Development.json`. Other environments use user-secrets or an environment variable |
 | `UsersIdentity:Crypto:OtpHmacKey` | Base64, ≥ 32 bytes: HMAC key for OTP codes (never committed) |
 | `UsersIdentity:Crypto:PayloadEncryptionKey` | Base64, 32 bytes: AES-GCM key for pending registration payloads (never committed) |
-| `UsersIdentity:Security:*` | non-secret limits (defaults are the SRS / confirmed values; see `appsettings.json`) |
+| `UsersIdentity:Email:Smtp:*` | email delivery; see "One-time codes (OTP)" (the user name and password are secrets) |
+| `UsersIdentity:Security:*` | non-secret limits (defaults are the SRS / confirmed values; see `appsettings.json`). The OTP keys are listed in "One-time codes (OTP)" |
 
 In Development, missing crypto keys are replaced by random per-process keys. Migrations are never applied automatically. To apply them:
 
@@ -77,7 +159,7 @@ dotnet ef database update --project src/Modules/UsersIdentity/Ilmi.Modules.Users
 
 | Port | Today | Needed |
 |---|---|---|
-| `IIdentityEmailSender` | refuses to send (HTTP 503), never logs codes or passwords | the Notifications module (delivery outbox) |
+| `IIdentityEmailSender` | SMTP (`SmtpIdentityEmailSender`) once `UsersIdentity:Email:Smtp` is configured; until then it refuses to send (HTTP 503). Never logs codes or passwords | an SMTP provider account and its credentials; approved email wording; later the Notifications module (delivery outbox) |
 | `IExternalIdentityVerifier` | refuses every Google/Apple token (HTTP 503) | provider client ids and signing-key validation |
 | Mobile length per country | checked against `Platform.Contracts.ICountryDirectory` (min/max length); the catalogue of 63 countries is **not seeded yet**, so registration needs it before it can succeed against a real database | seed the SRS list DDL03 |
 | Limits from `system_settings` | read from configuration | Platform module |
