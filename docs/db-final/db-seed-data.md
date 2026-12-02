@@ -35,7 +35,7 @@ Values marked **SRS** are copied from the document. Values marked **proposed** a
 | add_dependent.lock_minutes | 10 | Int | confirmed decision |
 | add_dependent.max_failed_attempts | *none* | Int | open (Q21); no row seeded |
 | jobs.cms_sync_interval_hours / jobs.age_check_interval_hours / jobs.events_sync_interval_hours | 24 / 24 / 24 | Int | SRS |
-| support.attachment_max_count / support.attachment_max_mb | 5 / 3 | Int | SRS |
+| support.attachment_max_count / support.attachment_max_mb | 5 / 3 | Int | SRS. Since revision 3 (2026-12-01) these are the **only** place the Support limits live: `platform.attachments` is general, so the old size CHECK on `ticket_attachments` is gone and Support checks these values in the application |
 | terms.current_version | *to be supplied* | String | **not in the SRS** |
 
 ---
@@ -124,3 +124,13 @@ The ticket lifecycle is deferred (Q15); only `Submitted` is seeded.
 | `terms.current_version` value | Platform seed and registration |
 | Arabic Rule names: confirm the proposed values in 2.2 | Users & Identity seed (otherwise `name_ar` stays null) |
 | Proposed `code` values, `otp.max_resends` = 3, and the Arabic name for `Submitted` | Confirmation only |
+
+---
+
+## Change log
+
+| Date | Revision | What changed |
+|---|---|---|
+| 2026-12-01 | 3 | No new seed rows. Note added to `support.attachment_max_count` / `_max_mb` (1.2): they are now the only place the Support file limits live. The new `platform.attachments` table has no seed. |
+
+> **بالمصري:** مفيش بيانات seed جديدة. بس بقى مهم إن إعدادات `support.attachment_max_*` هي المكان الوحيد اللي فيه حدود فايلات الدعم (5 فايلات، 3 ميجا)، لإن الجدول العام مفيهوش القيود دي.

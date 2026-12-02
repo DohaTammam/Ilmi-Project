@@ -11,7 +11,7 @@ flowchart LR
     subgraph DB["SQL Server database (default: single shared DB)"]
         direction TB
         S1[("schema users<br/>UsersIdentityDbContext<br/>IdentityDbContext + domain")]
-        S2[("schema platform<br/>PlatformDbContext")]
+        S2[("schema platform<br/>PlatformDbContext<br/>+ attachments (shared files)")]
         S3[("schema family<br/>FamilyDbContext")]
         S4[("schema notifications<br/>NotificationsDbContext")]
         S5[("schema support<br/>SupportDbContext<br/>+ ticket_number_seq")]
@@ -28,11 +28,13 @@ flowchart LR
     S3 -. "guardian_user_id / dependent_user_id<br/>(no DB FK)" .-> S1
     S4 -. "user_id (no DB FK)" .-> S1
     S5 -. "user_id (no DB FK)" .-> S1
+    S5 -. "ticket_attachments.attachment_id (no DB FK)" .-> S2
+    S2 -. "attachments.uploaded_by_user_id (no DB FK)" .-> S1
     S6 -. "onboarding user_id (no DB FK)" .-> S1
     S1 -. "mobile_country_id (no DB FK)" .-> S2
 ```
 
-Cross-schema references are plain columns with no foreign key, so modules can be split into separate databases later. Foreign keys exist only inside a schema.
+Cross-schema references are plain columns with no foreign key, so modules can be split into separate databases later. Foreign keys exist only inside a schema. The owning module checks such a reference through its `Contracts`; for files that is `IAttachmentDirectory` in `Platform.Contracts`, which Support calls before it links a file to a ticket.
 
 ## 2. Users and Identity (`users` schema)
 
@@ -237,6 +239,21 @@ erDiagram
         byte max_length
         bool is_default UK "only one true"
     }
+    attachments {
+        guid id PK
+        string original_file_name "as uploaded"
+        string stored_file_name "GUID + extension"
+        string file_extension
+        string content_type
+        long size_bytes "CHECK > 0"
+        string storage_path UK
+        binary32 sha256 "nullable"
+        guid uploaded_by_user_id "-> users (no FK), null = guest"
+        datetime uploaded_at
+        bool is_deleted "soft delete"
+        datetime deleted_at
+        guid deleted_by_user_id "-> users (no FK)"
+    }
 
     notification_templates ||--o{ notifications : "template_code"
     notification_templates ||--o{ notification_deliveries : "template_code"
@@ -273,6 +290,7 @@ erDiagram
     ticket_types ||--o{ support_tickets : typed
     ticket_statuses ||--o{ support_tickets : status
     support_tickets ||--o{ ticket_attachments : "max 5, cascade"
+    attachments ||..o| ticket_attachments : "attachment_id (logical, no FK)"
     ticket_types {
         short id PK
         string code UK
@@ -290,14 +308,21 @@ erDiagram
         string description
     }
     ticket_attachments {
-        guid id PK
-        guid ticket_id FK
-        byte attachment_no "1-5"
-        binary32 sha256
-        string storage_key
-        int size_bytes "max 3 MB"
+        guid ticket_id PK,FK "cascade"
+        guid attachment_id PK,UK "-> platform.attachments (no FK)"
+        byte attachment_no "1-5, UQ with ticket"
+        datetime created_at
     }
 ```
+
+Attachments (revision 3, 2026-12-01):
+- `platform.attachments` is the shared file catalogue. It keeps one row per uploaded file, for any module, and the file itself is in object storage.
+- `support.ticket_attachments` is a link table between a ticket and a file. Its PK is `(ticket_id, attachment_id)`, and `attachment_id` is unique, so one file belongs to one ticket.
+- Deleting a ticket cascades to its link rows only. Attachments are soft-deleted.
+- Support enforces its own rules in the application before it links a file: extension in `jpg, jpeg, png, pdf, pptx, doc, docx`, 3 MB, max 5 (`system_settings`), no duplicate `sha256` per ticket, and the attachment exists (`IAttachmentDirectory`).
+- Another module that needs files adds its own link table the same way. There is no polymorphic `entity_type` / `entity_id`.
+
+> **بالمصري:** `attachments` جدول عام لكل الفايلات: الاسم الأصلي، الاسم اللي اتخزن بيه، الامتداد، النوع، الحجم، المكان في الـ storage، الـ hash (اختياري)، مين رفعه وإمتى، وكمان soft delete. `ticket_attachments` بقى بيربط التذكرة بالفايل بس: `ticket_id` عليه FK وCASCADE، و`attachment_id` من غير FK لإنه في schema تانية، وعشان كده Support بيتأكد منه عن طريق `IAttachmentDirectory`. `attachment_no` لسه بيحدد 5 فايلات بالكتير.
 
 ## 4. CMS content cache (`cms` schema)
 
@@ -362,7 +387,16 @@ erDiagram
 | Timestamps | `datetime2(3)` in UTC, default `SYSUTCDATETIME()` |
 | Concurrency | `rowversion` on `users`, `external_user_profiles`, `user_settings`, `family_links`, `system_settings` and `support_tickets` |
 | Auditing | `IAuditable` (`created_at/by`, `updated_at/by`); `IAppendOnly` for `login_audit` |
-| Security | hashes stored as `binary(32)`: OTP code, refresh token, key fingerprint, attachment SHA-256; payloads stored as `varbinary(max)` ciphertext |
+| Security | hashes stored as `binary(32)`: OTP code, refresh token, key fingerprint, attachment SHA-256 (`platform.attachments.sha256`, optional); payloads stored as `varbinary(max)` ciphertext |
+| Soft delete | `notifications.deleted_at`; `platform.attachments` (`is_deleted`, `deleted_at`, `deleted_by_user_id`) |
 | Indexes | filtered unique indexes, such as one active family link per pair, one enabled quick-login per device and one default country |
 | Seed data | `rules`, `disability_types`, `system_settings`, `ticket_statuses`, via `HasData` |
 | Migrations | per module, history in `<schema>.__EFMigrationsHistory` |
+
+## Change log
+
+| Date | Revision | What changed | Why |
+|---|---|---|---|
+| 2026-12-01 | 3 | New `platform.attachments` (section 3). `support.ticket_attachments` became a link table `(ticket_id, attachment_id)`; its file columns moved to `platform.attachments` (`storage_key` → `storage_path`). Logical links added to the architecture diagram (section 1). Conventions: attachment hash location and soft delete. | One general, reusable attachments table. Other modules add their own link table. No cross-schema FK, so Support checks the file through `IAttachmentDirectory` in `Platform.Contracts`. Full details: [docs/db-final/db-final-design.md](docs/db-final/db-final-design.md) section 14. |
+
+> **بالمصري:** ضفنا جدول عام للفايلات في Platform، و`ticket_attachments` بقى جدول ربط. كده أي موديول بعد كده يقدر يستخدم نفس الجدول من غير ما نكرر بيانات الفايل.

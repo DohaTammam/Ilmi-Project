@@ -31,7 +31,7 @@ The work is split into **one phase of shared setup (Phase 0)** and **one phase p
 
 | Item | Decision |
 |---|---|
-| Layout | 6 modules = 6 schemas = 6 DbContexts = 6 migration histories, 42 tables |
+| Layout | 6 modules = 6 schemas = 6 DbContexts = 6 migration histories, 43 tables (revision 3 added `platform.attachments`) |
 | Cross-module links | Logical Id columns only. No FK crosses a schema; existence is checked through the owning module's Contracts |
 | Mobile | `mobile_e164` unique across **all** accounts (C5) |
 | Accessibility display modes | Not stored |
@@ -95,16 +95,20 @@ The current architecture test allows an Infrastructure project to reference **on
 
 Each phase follows the same checklist (section 5) and ends with one migration named `Initial<Module>`.
 
-### Phase 1: Platform (`platform`, 2 tables)
+### Phase 1: Platform (`platform`, 3 tables)
 
 | Layer | Work |
 |---|---|
-| Domain | `SystemSetting`, `CountryCallingCode` |
-| Infrastructure | `PlatformDbContext`; configurations for both tables (PK `setting_key`, CHECK `value_type`, filtered UQ `is_default`, UQ `name_en`, CHECK `min_length <= max_length`) |
-| Seed | All `system_settings` keys from design section 4 (input I5); 63 countries (input I1) via `HasData` |
-| Contracts | `ISystemSettings` (typed getters), `ICountryDirectory` (by id; validate national number length) |
+| Domain | `SystemSetting`, `CountryCallingCode`, `Attachment` (revision 3; soft delete) |
+| Infrastructure | `PlatformDbContext`; configurations for all three tables (PK `setting_key`, CHECK `value_type`, filtered UQ `is_default`, UQ `name_en`, CHECK `min_length <= max_length`; for `attachments`: UQ `storage_path`, `CK_attachments_size_bytes`, `CK_attachments_soft_delete`, IX `(uploaded_by_user_id, uploaded_at DESC)`, filtered IX on `sha256` and on `deleted_at`) |
+| Seed | All `system_settings` keys from design section 4 (input I5); 63 countries (input I1) via `HasData`. `attachments` has no seed |
+| Contracts | `ISystemSettings` (typed getters), `ICountryDirectory` (by id; validate national number length), **`IAttachmentDirectory`** (revision 3, see below) |
 | Migration | `InitialPlatform` |
 | Proves | The shared Phase 0 setup end to end: schema, history table, conventions, seeding |
+
+**`IAttachmentDirectory` (needed because there is no FK).** `support.ticket_attachments.attachment_id` points at `platform.attachments` across schemas, so the database cannot check it. Support (and any later module with a link table) must call this interface in `Platform.Contracts` before inserting a link row. Minimum surface, to be refined when the code is written: `GetAsync(attachmentId)` → metadata (`file_extension`, `content_type`, `size_bytes`, `sha256`, `uploaded_by_user_id`) or null when missing or soft-deleted; `MarkDeletedAsync(attachmentId, deletedByUserId)` for when the owning module drops a link. Uploading the file and creating the row can live in the same contract or a sibling one (`IAttachmentStore`); that choice is left to implementation.
+
+> **بالمصري:** مفيش FK بين `ticket_attachments` و`attachments` لإنهم في schemas مختلفة، فالداتابيز مش هتمنع إننا نربط تذكرة بفايل مش موجود. عشان كده لازم يبقى فيه interface في `Platform.Contracts` اسمه `IAttachmentDirectory`، وSupport يسأله قبل ما يربط: "الفايل ده موجود ومش ممسوح؟ وإيه نوعه وحجمه؟". ولو موديول شال الربط، يقدر يطلب من Platform يعمل soft delete للفايل.
 
 ### Phase 2: Users & Identity (`users`, 20 tables, hybrid Identity)
 
@@ -162,7 +166,9 @@ Split into four reviewable steps; one migration at the end (or several if prefer
 | Layer | Work |
 |---|---|
 | Domain | `TicketType`, `TicketStatus`, `SupportTicket`, `TicketAttachment` |
-| Infrastructure | `SupportDbContext`; `HasSequence<int>("ticket_number_seq").StartsAt(10000).HasMin(10000).HasMax(99999).IsCyclic(false)`; `ticket_number` default `NEXT VALUE FOR support.ticket_number_seq` + CHECK; attachment CHECKs (extension, size, `attachment_no` 1-5) and UQs; CASCADE to attachments |
+| Infrastructure | `SupportDbContext`; `HasSequence<int>("ticket_number_seq").StartsAt(10000).HasMin(10000).HasMax(99999).IsCyclic(false)`; `ticket_number` default `NEXT VALUE FOR support.ticket_number_seq` + CHECK; `ticket_attachments` as a link table (revision 3): PK `(ticket_id, attachment_id)`, UQ `attachment_id`, UQ `(ticket_id, attachment_no)`, CHECK `attachment_no` 1-5, CASCADE from `support_tickets`; `attachment_id` is a plain indexed property with **no FK or navigation** to Platform |
+| Application | Before linking a file: `IAttachmentDirectory.GetAsync` (exists, not deleted), extension in G11 list, size `<= support.attachment_max_mb`, count `<= support.attachment_max_count`, no duplicate `sha256` on the same ticket. These replace the CHECKs/UQ that the old table had |
+| Depends on | Phase 1 `IAttachmentDirectory` |
 | Seed | `ticket_types` (input I4), `ticket_statuses` (`Submitted`) |
 | Migration | `InitialSupport` |
 
@@ -236,6 +242,16 @@ Application use cases, controllers, the Worker jobs (age transition, CMS/events 
 | 4 | Phase 3 Notifications → `InitialNotifications` | Phase 0, I3 |
 | 5 | Phase 4 Family → `InitialFamily` | Phase 2 |
 | 6 | Phase 5 Cms → `InitialCms` | Phase 0 |
-| 7 | Phase 6 Support → `InitialSupport` | Phase 0, I4 |
+| 7 | Phase 6 Support → `InitialSupport` | Phase 0, I4, Phase 1 (`IAttachmentDirectory`) |
 
-Phases 5 and 6 depend only on Phase 0, so they can run in parallel with Phases 2-4 if more than one developer is available.
+Phase 5 depends only on Phase 0, and Phase 6 on Phase 0 plus Phase 1's `IAttachmentDirectory` (revision 3), so they can run in parallel with Phases 2-4 if more than one developer is available.
+
+---
+
+## Change log
+
+| Date | Revision | What changed in this plan | Why |
+|---|---|---|---|
+| 2026-12-01 | 3 | Phase 1: Platform has 3 tables (`attachments` added) and a new contract `IAttachmentDirectory`. Phase 6: `ticket_attachments` is a link table; the extension, size and duplicate-hash rules move to the application; Phase 6 now depends on Phase 1. | General, reusable attachments ([db-final-design.md](db-final-design.md) section 14). The contract is needed because `attachment_id` crosses schemas and has no FK. |
+
+> **بالمصري:** الخطة اتعدّلت في حتتين: Phase 1 (Platform) بقى فيها جدول `attachments` وinterface اسمه `IAttachmentDirectory`، وPhase 6 (Support) بقى فيها `ticket_attachments` جدول ربط وبيستخدم الـ interface ده عشان يتأكد من الفايل قبل ما يربطه. ومفيش migration اتكتب، ده تعديل في الخطة بس.
