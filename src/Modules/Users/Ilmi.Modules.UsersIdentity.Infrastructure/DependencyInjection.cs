@@ -5,6 +5,7 @@ using Ilmi.Modules.UsersIdentity.Infrastructure.ExternalServices;
 using Ilmi.Modules.UsersIdentity.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MailKit.Net.Smtp;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
@@ -18,7 +19,7 @@ public static class DependencyInjection
     /// Migrations are never applied automatically.
     /// </summary>
     public static IServiceCollection AddUsersIdentityInfrastructure(this IServiceCollection services, string connectionString,
-        IdentityCryptoOptions crypto, IdentitySecurityOptions security, BrevoEmailOptions? brevo = null)
+        IdentityCryptoOptions crypto, IdentitySecurityOptions security, SmtpEmailOptions? smtp = null)
     {
         services.TryAddSingleton(TimeProvider.System);
         security.ValidateOtp();
@@ -62,14 +63,13 @@ public static class DependencyInjection
         services.AddSingleton<IPayloadProtector, AesGcmPayloadProtector>();
         services.AddSingleton<IQuickLoginCrypto, EcdsaQuickLoginCrypto>();
 
-        // Email: Brevo when UsersIdentity:Email:Brevo:ApiKey is set (validated now, so a bad setting stops the host), otherwise the
-        // placeholder that refuses to send. A host (or the Notifications module) can still register its own IIdentityEmailSender first.
-        // One long-lived HttpClient for the singleton sender.
-        if (brevo is { IsConfigured: true })
+        // Email: SMTP when UsersIdentity:Email:Smtp:Host is set (validated now, so a bad setting stops the host), otherwise the
+        // placeholder below that refuses to send. A host (or the Notifications module) can still register its own IIdentityEmailSender first.
+        if (smtp is { IsConfigured: true })
         {
-            brevo.Validate();
-            services.TryAddSingleton<IIdentityEmailSender>(sp => new BrevoIdentityEmailSender(
-                brevo, new HttpClient(), sp.GetService<ILoggerFactory>()?.CreateLogger<BrevoIdentityEmailSender>()));
+            smtp.Validate();
+            services.TryAddSingleton<IIdentityEmailSender>(sp => new SmtpIdentityEmailSender(
+                smtp, () => new SmtpClient(), sp.GetService<ILoggerFactory>()?.CreateLogger<SmtpIdentityEmailSender>()));
         }
 
         // External integrations that still need configuration. A host (or the Notifications module) overrides these.
