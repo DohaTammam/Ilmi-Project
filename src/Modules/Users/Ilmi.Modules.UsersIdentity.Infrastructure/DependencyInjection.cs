@@ -5,7 +5,9 @@ using Ilmi.Modules.UsersIdentity.Infrastructure.ExternalServices;
 using Ilmi.Modules.UsersIdentity.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MailKit.Net.Smtp;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Ilmi.Modules.UsersIdentity.Infrastructure;
 
@@ -17,7 +19,7 @@ public static class DependencyInjection
     /// Migrations are never applied automatically.
     /// </summary>
     public static IServiceCollection AddUsersIdentityInfrastructure(this IServiceCollection services, string connectionString,
-        IdentityCryptoOptions crypto, IdentitySecurityOptions security)
+        IdentityCryptoOptions crypto, IdentitySecurityOptions security, SmtpEmailOptions? smtp = null)
     {
         services.TryAddSingleton(TimeProvider.System);
         security.ValidateOtp();
@@ -61,8 +63,16 @@ public static class DependencyInjection
         services.AddSingleton<IPayloadProtector, AesGcmPayloadProtector>();
         services.AddSingleton<IQuickLoginCrypto, EcdsaQuickLoginCrypto>();
 
+        // Email: SMTP when UsersIdentity:Email:Smtp:Host is set (validated now, so a bad setting stops the host), otherwise the
+        // placeholder below that refuses to send. A host (or the Notifications module) can still register its own IIdentityEmailSender first.
+        if (smtp is { IsConfigured: true })
+        {
+            smtp.Validate();
+            services.TryAddSingleton<IIdentityEmailSender>(sp => new SmtpIdentityEmailSender(
+                smtp, () => new SmtpClient(), sp.GetService<ILoggerFactory>()?.CreateLogger<SmtpIdentityEmailSender>()));
+        }
+
         // External integrations that still need configuration. A host (or the Notifications module) overrides these.
-        // Email delivery is not configured yet: UnconfiguredEmailSender refuses to send (HTTP 503) until a real sender is registered.
         services.TryAddSingleton<IIdentityEmailSender, UnconfiguredEmailSender>();
         services.TryAddSingleton<IExternalIdentityVerifier, UnconfiguredExternalIdentityVerifier>();
         return services;

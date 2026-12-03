@@ -107,7 +107,40 @@ The HMAC key is a secret and is never in `appsettings.json`: `UsersIdentity:Cryp
 
 **Using it from a new use case.** Inject `OtpService`, call `IssueAsync(purpose, email, userId, initiatedBy, encryptedPayload, ct)` and return its `Result`, then `VerifyAsync(purpose, email, code, ct)`, which yields the user id and the (still encrypted) payload. Add a value to `OtpPurpose` only for a genuinely new purpose (it is part of the HMAC input and of the `ck_otp_challenges_purpose` check, so it needs a migration). Do not add controllers for the OTP service itself; reuse `POST /api/auth/otp/resend`.
 
-**Email delivery.** `IIdentityEmailSender` is the port every flow uses to send email. No delivery provider is configured yet: the module registers `UnconfiguredEmailSender`, which refuses to send (`ExternalIntegrationException`, HTTP 503) and never logs a code or a password. Every email is addressed to exactly the address the calling flow passes in (registration: the address in the request; login and password reset: the account's email; resend: the address stored on the challenge). Subjects and bodies are in `IdentityEmailContent`, apart from the OTP rules. A real sender is added by registering another `IIdentityEmailSender` before `AddUsersIdentityInfrastructure` runs its fallback.
+**Email delivery (SMTP).** `IIdentityEmailSender` is implemented by `SmtpIdentityEmailSender` (`Infrastructure/ExternalServices/SmtpEmailSender.cs`, MailKit). It is registered only when `UsersIdentity:Email:Smtp:Host` is set; otherwise the module keeps `UnconfiguredEmailSender` (HTTP 503). Every email is addressed to exactly the address the calling flow passes in (registration: the address in the request; login and password reset: the account's email; resend: the address stored on the challenge). Nothing in the sender chooses, rewrites or overrides a recipient, and there is no test-recipient setting. Subjects and bodies (plain text and HTML) are in `IdentityEmailContent`, apart from the OTP rules. Each message opens its own connection (connect, authenticate when credentials are set, send, quit). A failed connection, TLS handshake, authentication or rejected message is raised as `ExternalIntegrationException` (HTTP 503, code `integration.not_configured`) so a code that was never sent is not reported as sent; the log gets one warning with the exception type and the SMTP status code only. The code, the password, the email body, the recipient and the SMTP credentials never appear in a log, an exception or an error response. Settings are validated at startup (the host stops with a message naming the setting; values are never printed).
+
+| Key | Default | Secret |
+|---|---|---|
+| `UsersIdentity:Email:Smtp:Host` | empty (= not configured) | no (account specific: set it in user-secrets or the environment) |
+| `UsersIdentity:Email:Smtp:Port` | 587 (1 to 65535) | no |
+| `UsersIdentity:Email:Smtp:Security` | `StartTls` (usually port 587); `SslOnConnect` (usually port 465); `None` only for a local test server without credentials | no |
+| `UsersIdentity:Email:Smtp:Username` | empty; set together with `Password` | **yes** |
+| `UsersIdentity:Email:Smtp:Password` | empty; set together with `Username` | **yes** |
+| `UsersIdentity:Email:Smtp:FromAddress` | required when `Host` is set; must be a sender the SMTP account may send as | no |
+| `UsersIdentity:Email:Smtp:FromName` | `Ilmi` | no |
+| `UsersIdentity:Email:Smtp:TimeoutSeconds` | 30 (1 to 300) | no |
+
+Credentials are refused with `Security` `None` (they would travel unencrypted).
+
+```powershell
+# development (user-secrets are already initialised for src/Host/Ilmi.Api); restart the API afterwards
+dotnet user-secrets set "UsersIdentity:Email:Smtp:Host" "<smtp host>" --project src/Host/Ilmi.Api
+dotnet user-secrets set "UsersIdentity:Email:Smtp:Port" "<587 or 465>" --project src/Host/Ilmi.Api
+dotnet user-secrets set "UsersIdentity:Email:Smtp:Security" "<StartTls or SslOnConnect>" --project src/Host/Ilmi.Api
+dotnet user-secrets set "UsersIdentity:Email:Smtp:Username" "<smtp username>" --project src/Host/Ilmi.Api
+dotnet user-secrets set "UsersIdentity:Email:Smtp:Password" "<smtp password>" --project src/Host/Ilmi.Api
+dotnet user-secrets set "UsersIdentity:Email:Smtp:FromAddress" "<verified sender address>" --project src/Host/Ilmi.Api
+
+# deployed environments: environment variables (double underscore = ":")
+UsersIdentity__Email__Smtp__Host=<smtp host>
+UsersIdentity__Email__Smtp__Port=<587 or 465>
+UsersIdentity__Email__Smtp__Security=<StartTls or SslOnConnect>
+UsersIdentity__Email__Smtp__Username=<smtp username>
+UsersIdentity__Email__Smtp__Password=<smtp password>
+UsersIdentity__Email__Smtp__FromAddress=<verified sender address>
+```
+
+Tests never send email: the flow and HTTP tests use `RecordingEmailSender`, the SMTP tests use a fake MailKit client, and the test assemblies pin `UsersIdentity__Email__Smtp__Host` to empty so a developer's user-secrets cannot reach a real server.
 
 The wording of the emails is a minimal English placeholder: the approved texts (and Arabic) still have to be supplied, then changed only in `IdentityEmailContent`. The Notifications module is expected to take over delivery (outbox) later by registering its own `IIdentityEmailSender`. No SMS delivery exists: a future mobile verification would add a second sender port and a channel on the challenge, which is a separate decision.
 
@@ -118,6 +151,7 @@ The wording of the emails is a minimal English placeholder: the approved texts (
 | `ConnectionStrings:UsersIdentity` | SQL Server connection. Development uses LocalDB `(localdb)\MSSQLLocalDB`, database `Ilmi`, integrated Windows authentication (no credentials) from `src/Host/Ilmi.Api/appsettings.Development.json`. Other environments use user-secrets or an environment variable |
 | `UsersIdentity:Crypto:OtpHmacKey` | Base64, ≥ 32 bytes: HMAC key for OTP codes (never committed) |
 | `UsersIdentity:Crypto:PayloadEncryptionKey` | Base64, 32 bytes: AES-GCM key for pending registration payloads (never committed) |
+| `UsersIdentity:Email:Smtp:*` | email delivery; see "One-time codes (OTP)" (`Username` and `Password` are secrets) |
 | `UsersIdentity:Security:*` | non-secret limits (defaults are the SRS / confirmed values; see `appsettings.json`). The OTP keys are listed in "One-time codes (OTP)" |
 
 In Development, missing crypto keys are replaced by random per-process keys. Migrations are never applied automatically. To apply them:
@@ -131,7 +165,7 @@ dotnet ef database update --project src/Modules/UsersIdentity/Ilmi.Modules.Users
 
 | Port | Today | Needed |
 |---|---|---|
-| `IIdentityEmailSender` | not configured: `UnconfiguredEmailSender` refuses to send (HTTP 503). Never logs codes or passwords | an email delivery provider; approved email wording; later the Notifications module (delivery outbox) |
+| `IIdentityEmailSender` | SMTP (`SmtpIdentityEmailSender`) once `UsersIdentity:Email:Smtp:Host` and `:FromAddress` are configured; until then it refuses to send (HTTP 503). Never logs codes or passwords | an SMTP account and a verified sender; approved email wording; later the Notifications module (delivery outbox) |
 | `IExternalIdentityVerifier` | refuses every Google/Apple token (HTTP 503) | provider client ids and signing-key validation |
 | Mobile length per country | checked against `Platform.Contracts.ICountryDirectory` (min/max length); the catalogue is seeded (245 countries and territories, migration `SeedCountryCallingCodes`), so registration can succeed against a real database | confirm which countries the SRS list DDL03 (63) allows, then deactivate the rest |
 | Limits from `system_settings` | read from configuration | Platform module |

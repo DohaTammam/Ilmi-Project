@@ -26,10 +26,13 @@ if (builder.Environment.IsDevelopment())
     crypto.PayloadEncryptionKey ??= Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 }
 var security = config.GetSection("UsersIdentity:Security").Get<IdentitySecurityOptions>() ?? new IdentitySecurityOptions();
-// Email delivery is not configured yet: the module keeps UnconfiguredEmailSender, so sending an email answers HTTP 503.
+// Email delivery over SMTP. Non-secret defaults are in appsettings.json. In user-secrets or environment variables:
+//   UsersIdentity:Email:Smtp:Host, :Port, :Security, :FromAddress, and the secrets :Username and :Password.
+//   Empty Host = not configured (sending answers HTTP 503).
+var smtp = config.GetSection("UsersIdentity:Email:Smtp").Get<SmtpEmailOptions>();
 
 builder.Services.AddUsersIdentityApplication(security);
-builder.Services.AddUsersIdentityInfrastructure(connectionString, crypto, security);
+builder.Services.AddUsersIdentityInfrastructure(connectionString, crypto, security, smtp);
 builder.Services.AddUsersIdentityPresentation();
 
 // ---- Other modules' persistence. One database, one schema per module. Each module may use its own connection string

@@ -439,7 +439,7 @@ Application/
 ### 6.6 External services **[Established]**
 - Adapters for external systems and security primitives live in `Infrastructure/ExternalServices/` and implement Application ports (`SecurePasswordGenerator`, `OtpCodeService`, `TokenService`, `AesGcmPayloadProtector`, `EcdsaQuickLoginCrypto`, `UserAccountManager`).
 - Secrets come from user-secrets or environment variables and are bound to an options object by the Host (`IdentityCryptoOptions`). Do not commit them.
-- An integration that is not yet configured fails loudly (`ExternalIntegrationException`), never silently. Email delivery is not configured yet: the module registers `UnconfiguredEmailSender` behind `IIdentityEmailSender`, and a real sender replaces it by registering its own `IIdentityEmailSender`.
+- An integration that is not yet configured fails loudly (`ExternalIntegrationException`), never silently. The email adapter is chosen by configuration: `SmtpIdentityEmailSender` (MailKit) when `UsersIdentity:Email:Smtp:Host` is set, otherwise `UnconfiguredEmailSender`.
 - A decision that must be exact under parallel requests (OTP attempts, cooldown, limits) takes the per-email lock `IOtpRepository.LockVerificationScopeAsync` inside `IUnitOfWork.ExecuteInTransactionAsync` and reads its state after taking it. Do not read, count and save without it.
 
 ### 6.7 Infrastructure dependency registration **[Established]**
@@ -448,7 +448,7 @@ See [section 2.6](#26-dependency-injection-and-module-registration-established).
 ### 6.8 Packages and versions
 - **[Established]** Target `net10.0`. Packages are **pinned to the .NET 10 line** (EF Core 10.0.15, FluentValidation 12.2.0, Swashbuckle.AspNetCore 10.3.1). The README says the newest "latest" NuGet packages target .NET 11, so do not upgrade past the 10.x line.
 - **[Established]** Each project's `.csproj` sets `TargetFramework`, `ImplicitUsings` and `Nullable` itself. There is no `Directory.Build.props`.
-- Packages by layer: Domain, Contracts and SharedKernel have **none**. Application has FluentValidation. Infrastructure has EF Core and Identity.EntityFrameworkCore. Presentation uses `Microsoft.AspNetCore.App`. Only the Host has Swashbuckle.
+- Packages by layer: Domain, Contracts and SharedKernel have **none**. Application has FluentValidation. Infrastructure has EF Core, Identity.EntityFrameworkCore and MailKit 4.18.2 (UsersIdentity only, for SMTP email delivery). Presentation uses `Microsoft.AspNetCore.App`. Only the Host has Swashbuckle.
 
 ---
 

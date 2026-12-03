@@ -1,0 +1,14 @@
+using System.Runtime.CompilerServices;
+
+namespace Ilmi.Modules.UsersIdentity.Tests;
+
+/// <summary>
+/// Tests that start the real API host must not depend on the developer's machine. The host reads user-secrets in Development, so a
+/// developer's SMTP settings would make a test send real email, and a half-filled one would stop the host. Environment variables
+/// override user-secrets, so the SMTP host is pinned to "not configured" (empty) once for the whole test assembly.
+/// </summary>
+internal static class HermeticHost
+{
+    [ModuleInitializer]
+    internal static void PinEmailToUnconfigured() => Environment.SetEnvironmentVariable("UsersIdentity__Email__Smtp__Host", "");
+}
