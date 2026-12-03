@@ -107,32 +107,7 @@ The HMAC key is a secret and is never in `appsettings.json`: `UsersIdentity:Cryp
 
 **Using it from a new use case.** Inject `OtpService`, call `IssueAsync(purpose, email, userId, initiatedBy, encryptedPayload, ct)` and return its `Result`, then `VerifyAsync(purpose, email, code, ct)`, which yields the user id and the (still encrypted) payload. Add a value to `OtpPurpose` only for a genuinely new purpose (it is part of the HMAC input and of the `ck_otp_challenges_purpose` check, so it needs a migration). Do not add controllers for the OTP service itself; reuse `POST /api/auth/otp/resend`.
 
-**Email delivery (Brevo).** `IIdentityEmailSender` is implemented by `BrevoIdentityEmailSender` (`Infrastructure/ExternalServices/BrevoEmailSender.cs`), which posts to the Brevo transactional API (`POST https://api.brevo.com/v3/smtp/email`, `api-key` header, plain `HttpClient`, no extra package). It is registered only when `UsersIdentity:Email:Brevo:ApiKey` is set; otherwise the module keeps `UnconfiguredEmailSender` (HTTP 503). Every email is addressed to exactly the address the calling flow passes in (registration: the address in the request; login and password reset: the account's email; resend: the address stored on the challenge). Nothing in the sender chooses, rewrites or overrides a recipient, and there is no test-recipient setting. Subjects and bodies are in `IdentityEmailContent`, apart from the OTP rules. A rejected or failed send is raised as `ExternalIntegrationException` (HTTP 503, Brevo's status and error text kept on `InnerException` and written to the log as a warning) so a code that was never sent is not reported as sent. The code, the password, the recipient and the API key never appear in a log, an exception message or an error response. Settings are validated at startup (the host stops with a message naming the setting; the key is never printed).
-
-| Key | Default | Secret |
-|---|---|---|
-| `UsersIdentity:Email:Brevo:ApiKey` | empty (= not configured) | **yes** |
-| `UsersIdentity:Email:Brevo:FromAddress` | required when the key is set; must be a sender verified in Brevo | no (set it in user-secrets or the environment, it is account specific) |
-| `UsersIdentity:Email:Brevo:FromName` | `Ilmi` | no |
-| `UsersIdentity:Email:Brevo:BaseUrl` | `https://api.brevo.com/v3` (https only) | no |
-| `UsersIdentity:Email:Brevo:TimeoutSeconds` | 30 | no |
-
-Brevo account setup:
-
-1. Create an account at https://www.brevo.com (the free plan allows about 300 emails a day). New accounts may have to complete Brevo's account validation before transactional email is allowed.
-2. **Verify a sender.** In Brevo go to Senders, Domains and Dedicated IPs. Either add a single sender (an address you can receive mail at; Brevo sends it a confirmation link) or authenticate your own domain (add the DKIM, DMARC and Brevo-code DNS records). `FromAddress` must be exactly that verified sender, otherwise Brevo answers HTTP 400 "sender is not valid". Gmail, Yahoo and similar free addresses as a sender are accepted by Brevo but are often filtered as spam; a domain you own is recommended for real use.
-3. **Create an API key.** SMTP & API, then API Keys, then Generate a new API key (it starts with `xkeysib-`; shown once).
-4. If Brevo answers HTTP 401 with "unrecognised IP address", add your IP under Security, Authorised IPs, or deactivate blocking.
-
-```powershell
-# development (user-secrets are already initialised for src/Host/Ilmi.Api); restart the API afterwards
-dotnet user-secrets set "UsersIdentity:Email:Brevo:ApiKey" "<xkeysib-...>" --project src/Host/Ilmi.Api
-dotnet user-secrets set "UsersIdentity:Email:Brevo:FromAddress" "<the verified sender>" --project src/Host/Ilmi.Api
-
-# production: environment variables (double underscore = ":")
-UsersIdentity__Email__Brevo__ApiKey=<xkeysib-...>
-UsersIdentity__Email__Brevo__FromAddress=<the verified sender>
-```
+**Email delivery.** `IIdentityEmailSender` is the port every flow uses to send email. No delivery provider is configured yet: the module registers `UnconfiguredEmailSender`, which refuses to send (`ExternalIntegrationException`, HTTP 503) and never logs a code or a password. Every email is addressed to exactly the address the calling flow passes in (registration: the address in the request; login and password reset: the account's email; resend: the address stored on the challenge). Subjects and bodies are in `IdentityEmailContent`, apart from the OTP rules. A real sender is added by registering another `IIdentityEmailSender` before `AddUsersIdentityInfrastructure` runs its fallback.
 
 The wording of the emails is a minimal English placeholder: the approved texts (and Arabic) still have to be supplied, then changed only in `IdentityEmailContent`. The Notifications module is expected to take over delivery (outbox) later by registering its own `IIdentityEmailSender`. No SMS delivery exists: a future mobile verification would add a second sender port and a channel on the challenge, which is a separate decision.
 
@@ -143,7 +118,6 @@ The wording of the emails is a minimal English placeholder: the approved texts (
 | `ConnectionStrings:UsersIdentity` | SQL Server connection. Development uses LocalDB `(localdb)\MSSQLLocalDB`, database `Ilmi`, integrated Windows authentication (no credentials) from `src/Host/Ilmi.Api/appsettings.Development.json`. Other environments use user-secrets or an environment variable |
 | `UsersIdentity:Crypto:OtpHmacKey` | Base64, ≥ 32 bytes: HMAC key for OTP codes (never committed) |
 | `UsersIdentity:Crypto:PayloadEncryptionKey` | Base64, 32 bytes: AES-GCM key for pending registration payloads (never committed) |
-| `UsersIdentity:Email:Brevo:*` | email delivery; see "One-time codes (OTP)" (the API key is a secret) |
 | `UsersIdentity:Security:*` | non-secret limits (defaults are the SRS / confirmed values; see `appsettings.json`). The OTP keys are listed in "One-time codes (OTP)" |
 
 In Development, missing crypto keys are replaced by random per-process keys. Migrations are never applied automatically. To apply them:
@@ -157,7 +131,7 @@ dotnet ef database update --project src/Modules/UsersIdentity/Ilmi.Modules.Users
 
 | Port | Today | Needed |
 |---|---|---|
-| `IIdentityEmailSender` | Brevo (`BrevoIdentityEmailSender`) once `UsersIdentity:Email:Brevo:ApiKey` and `:FromAddress` are configured; until then it refuses to send (HTTP 503). Never logs codes or passwords | a Brevo account, a verified sender and an API key; approved email wording; later the Notifications module (delivery outbox) |
+| `IIdentityEmailSender` | not configured: `UnconfiguredEmailSender` refuses to send (HTTP 503). Never logs codes or passwords | an email delivery provider; approved email wording; later the Notifications module (delivery outbox) |
 | `IExternalIdentityVerifier` | refuses every Google/Apple token (HTTP 503) | provider client ids and signing-key validation |
 | Mobile length per country | checked against `Platform.Contracts.ICountryDirectory` (min/max length); the catalogue is seeded (245 countries and territories, migration `SeedCountryCallingCodes`), so registration can succeed against a real database | confirm which countries the SRS list DDL03 (63) allows, then deactivate the rest |
 | Limits from `system_settings` | read from configuration | Platform module |

@@ -6,7 +6,6 @@ using Ilmi.Modules.UsersIdentity.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 
 namespace Ilmi.Modules.UsersIdentity.Infrastructure;
 
@@ -18,7 +17,7 @@ public static class DependencyInjection
     /// Migrations are never applied automatically.
     /// </summary>
     public static IServiceCollection AddUsersIdentityInfrastructure(this IServiceCollection services, string connectionString,
-        IdentityCryptoOptions crypto, IdentitySecurityOptions security, BrevoEmailOptions? brevo = null)
+        IdentityCryptoOptions crypto, IdentitySecurityOptions security)
     {
         services.TryAddSingleton(TimeProvider.System);
         security.ValidateOtp();
@@ -62,17 +61,8 @@ public static class DependencyInjection
         services.AddSingleton<IPayloadProtector, AesGcmPayloadProtector>();
         services.AddSingleton<IQuickLoginCrypto, EcdsaQuickLoginCrypto>();
 
-        // Email: Brevo when UsersIdentity:Email:Brevo:ApiKey is set (validated now, so a bad setting stops the host), otherwise the
-        // placeholder that refuses to send. A host (or the Notifications module) can still register its own IIdentityEmailSender first.
-        // One long-lived HttpClient for the singleton sender.
-        if (brevo is { IsConfigured: true })
-        {
-            brevo.Validate();
-            services.TryAddSingleton<IIdentityEmailSender>(sp => new BrevoIdentityEmailSender(
-                brevo, new HttpClient(), sp.GetService<ILoggerFactory>()?.CreateLogger<BrevoIdentityEmailSender>()));
-        }
-
         // External integrations that still need configuration. A host (or the Notifications module) overrides these.
+        // Email delivery is not configured yet: UnconfiguredEmailSender refuses to send (HTTP 503) until a real sender is registered.
         services.TryAddSingleton<IIdentityEmailSender, UnconfiguredEmailSender>();
         services.TryAddSingleton<IExternalIdentityVerifier, UnconfiguredExternalIdentityVerifier>();
         return services;
