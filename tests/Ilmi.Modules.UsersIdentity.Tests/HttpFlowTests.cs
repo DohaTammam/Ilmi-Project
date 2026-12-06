@@ -72,7 +72,7 @@ public class HttpFlowTests(SqlServerFixture db)
 
         var login = await client.PostAsJsonAsync("/api/auth/login", new { email = address, password });
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-        var otp = await client.PostAsJsonAsync("/api/auth/login/verify-otp", new { email = address, code = email.LastOtp, clientType = "Web" });
+        var otp = await client.PostAsJsonAsync("/api/auth/login/verify-otp", new { email = address, code = email.LastOtp });
         Assert.Equal(HttpStatusCode.OK, otp.StatusCode);
         var token = (await Json(otp)).GetProperty("token").GetString()!;
 
@@ -117,7 +117,7 @@ public class HttpFlowTests(SqlServerFixture db)
     public async Task Social_sign_in_is_refused_until_a_provider_verifier_is_configured()
     {
         await using var factory = Factory();
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/login/external", new { provider = "Google", idToken = "x", clientType = "Web" });
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/login/external", new { provider = "Google", idToken = "x" });
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
 

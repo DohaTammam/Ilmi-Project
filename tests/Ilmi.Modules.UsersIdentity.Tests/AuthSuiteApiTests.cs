@@ -127,31 +127,29 @@ public class AuthSuiteApiTests(SqlServerFixture db, ITestOutputHelper output)
         var good = mail.LastOtp!;
         var wrong = ((int.Parse(good) + 1) % 10000).ToString("D4");
         var emptyBody = await Post(client, "/api/auth/login/verify-otp", new { });
-        var badClient = await Post(client, "/api/auth/login/verify-otp", new { email, code = good, clientType = "Tablet" });
-        var emptyCode = await Post(client, "/api/auth/login/verify-otp", new { email, code = "", clientType = "Web" });
-        var unknown = await Post(client, "/api/auth/login/verify-otp", new { email = TestApp.NewEmail(), code = "1234", clientType = "Web" });
-        var wrongCode = await Post(client, "/api/auth/login/verify-otp", new { email, code = wrong, clientType = "Web" });
-        seen.Add($"empty body {(int)emptyBody.Status}; unknown client type {(int)badClient.Status}; empty code {(int)emptyCode.Status} {Code(emptyCode.Json)}; unknown email {(int)unknown.Status} {Code(unknown.Json)}; wrong code {(int)wrongCode.Status} {Code(wrongCode.Json)}");
+        var emptyCode = await Post(client, "/api/auth/login/verify-otp", new { email, code = "" });
+        var unknown = await Post(client, "/api/auth/login/verify-otp", new { email = TestApp.NewEmail(), code = "1234" });
+        var wrongCode = await Post(client, "/api/auth/login/verify-otp", new { email, code = wrong });
+        seen.Add($"empty body {(int)emptyBody.Status}; empty code {(int)emptyCode.Status} {Code(emptyCode.Json)}; unknown email {(int)unknown.Status} {Code(unknown.Json)}; wrong code {(int)wrongCode.Status} {Code(wrongCode.Json)}");
         Assert.Equal(HttpStatusCode.BadRequest, emptyBody.Status);
-        Assert.Equal(HttpStatusCode.BadRequest, badClient.Status);
         Assert.Equal("validation.failed", Code(emptyCode.Json));
         Assert.Equal(HttpStatusCode.BadRequest, unknown.Status);
         Assert.Equal(Code(wrongCode.Json), Code(unknown.Json));
         Assert.Equal("otp.invalid_or_expired", Code(wrongCode.Json));
 
-        var success = await Post(client, "/api/auth/login/verify-otp", new { email, code = good, clientType = "Web" });
+        var success = await Post(client, "/api/auth/login/verify-otp", new { email, code = good });
         var shape = string.Join(",", success.Json!.Value.EnumerateObject().Select(p => p.Name).OrderBy(n => n));
         seen.Add($"success {(int)success.Status} fields=[{shape}]");
         Assert.Equal(HttpStatusCode.OK, success.Status);
         Assert.Equal("expiresAt,issuedAt,sessionId,token,userId", shape);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Post(client, "/api/auth/login/verify-otp", new { email, code = good, clientType = "Web" })).Status);   // replay
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post(client, "/api/auth/login/verify-otp", new { email, code = good })).Status);   // replay
 
         clock.Advance(TimeSpan.FromSeconds(61));
         await Post(client, "/api/auth/login", new { email, password });
         var statuses = new List<string>();
         for (var i = 0; i < 5; i++)
         {
-            var r = await Post(client, "/api/auth/login/verify-otp", new { email, code = "0000" == mail.LastOtp ? "0001" : "0000", clientType = "Web" });
+            var r = await Post(client, "/api/auth/login/verify-otp", new { email, code = "0000" == mail.LastOtp ? "0001" : "0000" });
             statuses.Add($"{(int)r.Status}");
         }
         seen.Add("five wrong codes: " + string.Join(",", statuses));
@@ -290,8 +288,8 @@ public class AuthSuiteApiTests(SqlServerFixture db, ITestOutputHelper output)
         await Step("login wrong password", "/api/auth/login", new { email, password = WrongPassword });
         await Step("login", "/api/auth/login", new { email, password });
         var loginCode = mail.LastOtp!;
-        await Step("login/verify-otp wrong code", "/api/auth/login/verify-otp", new { email, code = "000000000", clientType = "Web" });
-        var session = await Step("login/verify-otp", "/api/auth/login/verify-otp", new { email, code = loginCode, clientType = "Web" });
+        await Step("login/verify-otp wrong code", "/api/auth/login/verify-otp", new { email, code = "000000000" });
+        var session = await Step("login/verify-otp", "/api/auth/login/verify-otp", new { email, code = loginCode });
         var token = session!.Value.GetProperty("token").GetString()!;
         clock.Advance(TimeSpan.FromSeconds(61));
         await Step("otp/resend", "/api/auth/otp/resend", new { purpose = "Login", email });
@@ -327,7 +325,7 @@ public class AuthSuiteApiTests(SqlServerFixture db, ITestOutputHelper output)
         await Post(client, "/api/auth/login", new { email, password = WrongPassword });
         await Post(client, "/api/auth/login", new { email, password });
         var loginCode = mail.LastOtp!;
-        var session = await Post(client, "/api/auth/login/verify-otp", new { email, code = loginCode, clientType = "Web" });
+        var session = await Post(client, "/api/auth/login/verify-otp", new { email, code = loginCode });
         var token = session.Json!.Value.GetProperty("token").GetString()!;
 
         var lines = logs.Lines;
@@ -370,7 +368,7 @@ public class AuthSuiteApiTests(SqlServerFixture db, ITestOutputHelper output)
         var seen = new List<string>();
 
         var verifyWithoutRequest = await Post(client, "/api/auth/register/verify", new { email = TestApp.NewEmail(), code = "1234" });
-        var loginVerifyWithoutPassword = await Post(client, "/api/auth/login/verify-otp", new { email, code = "1234", clientType = "Web" });
+        var loginVerifyWithoutPassword = await Post(client, "/api/auth/login/verify-otp", new { email, code = "1234" });
         var forged = new HttpClient(factory.Server.CreateHandler()) { BaseAddress = client.BaseAddress };
         forged.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "forged-token-value");
         var me = await forged.GetAsync("/api/me");
@@ -382,8 +380,8 @@ public class AuthSuiteApiTests(SqlServerFixture db, ITestOutputHelper output)
         var real = mail.LastOtp!;
         var wrong = ((int.Parse(real) + 1) % 10000).ToString("D4");
         var codes = new List<string>();
-        for (var i = 0; i < 5; i++) codes.Add(((int)(await Post(client, "/api/auth/login/verify-otp", new { email, code = wrong, clientType = "Web" })).Status).ToString());
-        var afterLock = await Post(client, "/api/auth/login/verify-otp", new { email, code = real, clientType = "Web" });
+        for (var i = 0; i < 5; i++) codes.Add(((int)(await Post(client, "/api/auth/login/verify-otp", new { email, code = wrong })).Status).ToString());
+        var afterLock = await Post(client, "/api/auth/login/verify-otp", new { email, code = real });
         seen.Add($"five guesses: {string.Join(",", codes)}; real code afterwards: {(int)afterLock.Status} {Code(afterLock.Json)}");
 
         Assert.Equal(HttpStatusCode.BadRequest, verifyWithoutRequest.Status);

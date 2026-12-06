@@ -11,10 +11,10 @@ using Ilmi.SharedKernel.Domain;
 namespace Ilmi.Modules.UsersIdentity.Application.Commands.Identity;
 
 // ============================================================ step 1: email + password -> email OTP (UC003)
-public sealed record LoginWithPasswordCommand(string Email, string Password, ClientType ClientType = ClientType.Web) : ICommand<OtpRequestedDto>
+public sealed record LoginWithPasswordCommand(string Email, string Password) : ICommand<OtpRequestedDto>
 {
     // The default record ToString prints every property. ASP.NET logs action arguments with it at Trace level, so secrets are redacted here.
-    public override string ToString() => $"LoginWithPasswordCommand {{ Email = {Email}, Password = ***, ClientType = {ClientType} }}";
+    public override string ToString() => $"LoginWithPasswordCommand {{ Email = {Email}, Password = *** }}";
 }
 
 public sealed class LoginWithPasswordValidator : AbstractValidator<LoginWithPasswordCommand>
@@ -39,26 +39,26 @@ public sealed class LoginWithPasswordHandler(
         // A social-only account has no password hash: it gets the same answer as a wrong password.
         if (user is null || !await accounts.HasPasswordAsync(user, ct))
         {
-            audit.Add(LoginAudit.Record(user?.Id, LoginMethod.PasswordOtp, LoginOutcome.InvalidCredentials, c.ClientType, null, now, c.Email));
+            audit.Add(LoginAudit.Record(user?.Id, LoginMethod.PasswordOtp, LoginOutcome.InvalidCredentials, null, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.InvalidCredentials;
         }
         if (await accounts.IsLockedOutAsync(user, ct))
         {
-            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Locked, c.ClientType, null, now, c.Email));
+            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Locked, null, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountLocked;
         }
         if (!await accounts.CheckPasswordAsync(user, c.Password, ct))
         {
             var locked = await accounts.RegisterFailedPasswordAsync(user, ct);
-            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, locked ? LoginOutcome.Locked : LoginOutcome.InvalidCredentials, c.ClientType, null, now, c.Email));
+            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, locked ? LoginOutcome.Locked : LoginOutcome.InvalidCredentials, null, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return locked ? IdentityErrors.AccountLocked : IdentityErrors.InvalidCredentials;
         }
         if (!user.CanSignIn)
         {
-            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Inactive, c.ClientType, null, now, c.Email));
+            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Inactive, null, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountInactive;
         }
@@ -70,10 +70,10 @@ public sealed class LoginWithPasswordHandler(
 }
 
 // ============================================================ step 2: email OTP -> session
-public sealed record VerifyLoginOtpCommand(string Email, string Code, ClientType ClientType, string? DeviceId) : ICommand<SessionDto>
+public sealed record VerifyLoginOtpCommand(string Email, string Code) : ICommand<SessionDto>
 {
     // The default record ToString prints every property. ASP.NET logs action arguments with it at Trace level, so secrets are redacted here.
-    public override string ToString() => $"VerifyLoginOtpCommand {{ Email = {Email}, Code = ***, ClientType = {ClientType}, DeviceId = {DeviceId} }}";
+    public override string ToString() => $"VerifyLoginOtpCommand {{ Email = {Email}, Code = *** }}";
 }
 
 public sealed class VerifyLoginOtpValidator : AbstractValidator<VerifyLoginOtpCommand>
@@ -82,13 +82,11 @@ public sealed class VerifyLoginOtpValidator : AbstractValidator<VerifyLoginOtpCo
     {
         RuleFor(x => x.Email).Must(EmailAddress.IsValid);
         RuleFor(x => x.Code).NotEmpty().MaximumLength(10);
-        RuleFor(x => x.ClientType).IsInEnum();
-        RuleFor(x => x.DeviceId).MaximumLength(100);
     }
 }
 
 public sealed class VerifyLoginOtpHandler(
-    IValidator<VerifyLoginOtpCommand> validator, OtpService otp, IUserRepository users, SessionService sessions, QuickLoginDisabler quickLogin,
+    IValidator<VerifyLoginOtpCommand> validator, OtpService otp, IUserRepository users, SessionService sessions,
     ILoginAuditRepository audit, IUnitOfWork uow, TimeProvider clock) : ICommandHandler<VerifyLoginOtpCommand, SessionDto>
 {
     public async Task<Result<SessionDto>> HandleAsync(VerifyLoginOtpCommand c, CancellationToken ct)
@@ -100,7 +98,7 @@ public sealed class VerifyLoginOtpHandler(
         {
             var known = await users.GetByNormalizedEmailAsync(EmailAddress.Normalize(c.Email), UserIncludes.None, ct);
             audit.Add(LoginAudit.Record(known?.Id, LoginMethod.PasswordOtp,
-                verified.Error!.Type == ErrorType.Locked ? LoginOutcome.Locked : LoginOutcome.InvalidOtp, c.ClientType, c.DeviceId, now, c.Email));
+                verified.Error!.Type == ErrorType.Locked ? LoginOutcome.Locked : LoginOutcome.InvalidOtp, null, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return verified.Error!;
         }
@@ -109,24 +107,23 @@ public sealed class VerifyLoginOtpHandler(
         if (user is null) return IdentityErrors.OtpInvalid;
         if (!user.CanSignIn)
         {
-            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Inactive, c.ClientType, c.DeviceId, now, c.Email));
+            audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Inactive, null, null, now, c.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountInactive;
         }
 
-        var session = sessions.Create(user.Id, c.ClientType, c.DeviceId);
-        audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Success, c.ClientType, c.DeviceId, now, c.Email));
-        if (c.DeviceId is not null) await quickLogin.DisableOtherUsersOnDeviceAsync(c.DeviceId, user.Id, ct);
+        var session = sessions.Create(user.Id, null, null);
+        audit.Add(LoginAudit.Record(user.Id, LoginMethod.PasswordOtp, LoginOutcome.Success, null, null, now, c.Email));
         await uow.SaveChangesAsync(ct);
         return new SessionDto(session.SessionId, session.UserId, session.Token, session.IssuedAt, session.ExpiresAt);
     }
 }
 
 // ============================================================ Google / Apple sign-in: no OTP (UC003 ALT001)
-public sealed record LoginWithExternalProviderCommand(ExternalProvider Provider, string IdToken, ClientType ClientType, string? DeviceId) : ICommand<SessionDto>
+public sealed record LoginWithExternalProviderCommand(ExternalProvider Provider, string IdToken) : ICommand<SessionDto>
 {
     // The default record ToString prints every property. ASP.NET logs action arguments with it at Trace level, so secrets are redacted here.
-    public override string ToString() => $"LoginWithExternalProviderCommand {{ Provider = {Provider}, IdToken = ***, ClientType = {ClientType}, DeviceId = {DeviceId} }}";
+    public override string ToString() => $"LoginWithExternalProviderCommand {{ Provider = {Provider}, IdToken = *** }}";
 }
 
 public sealed class LoginWithExternalProviderValidator : AbstractValidator<LoginWithExternalProviderCommand>
@@ -135,14 +132,12 @@ public sealed class LoginWithExternalProviderValidator : AbstractValidator<Login
     {
         RuleFor(x => x.Provider).IsInEnum();
         RuleFor(x => x.IdToken).NotEmpty();
-        RuleFor(x => x.ClientType).IsInEnum();
-        RuleFor(x => x.DeviceId).MaximumLength(100);
     }
 }
 
 public sealed class LoginWithExternalProviderHandler(
     IValidator<LoginWithExternalProviderCommand> validator, IExternalIdentityVerifier verifier, IUserAccountManager accounts,
-    SessionService sessions, QuickLoginDisabler quickLogin, ILoginAuditRepository audit, IUnitOfWork uow, TimeProvider clock)
+    SessionService sessions, ILoginAuditRepository audit, IUnitOfWork uow, TimeProvider clock)
     : ICommandHandler<LoginWithExternalProviderCommand, SessionDto>
 {
     public async Task<Result<SessionDto>> HandleAsync(LoginWithExternalProviderCommand c, CancellationToken ct)
@@ -156,13 +151,12 @@ public sealed class LoginWithExternalProviderHandler(
         if (user is null) return IdentityErrors.ExternalLoginNotRegistered;
         if (!user.CanSignIn)
         {
-            audit.Add(LoginAudit.Record(user.Id, method, LoginOutcome.Inactive, c.ClientType, c.DeviceId, now, user.Email));
+            audit.Add(LoginAudit.Record(user.Id, method, LoginOutcome.Inactive, null, null, now, user.Email));
             await uow.SaveChangesAsync(ct);
             return IdentityErrors.AccountInactive;
         }
-        var session = sessions.Create(user.Id, c.ClientType, c.DeviceId);
-        audit.Add(LoginAudit.Record(user.Id, method, LoginOutcome.Success, c.ClientType, c.DeviceId, now, user.Email));
-        if (c.DeviceId is not null) await quickLogin.DisableOtherUsersOnDeviceAsync(c.DeviceId, user.Id, ct);
+        var session = sessions.Create(user.Id, null, null);
+        audit.Add(LoginAudit.Record(user.Id, method, LoginOutcome.Success, null, null, now, user.Email));
         await accounts.MarkExternalLoginUsedAsync(user, c.Provider, ct);
         await uow.SaveChangesAsync(ct);
         return new SessionDto(session.SessionId, session.UserId, session.Token, session.IssuedAt, session.ExpiresAt);

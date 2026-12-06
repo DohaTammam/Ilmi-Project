@@ -85,7 +85,7 @@ This document describes every module, table and attribute (column) of the Ilmi d
 <a id="differences-design-vs-implementation"></a>
 ## Differences between the approved design and the current implementation
 
-Result of comparing all 43 tables (363 columns) with the live schema produced by the migrations. **Names, data types and nullability of all 363 columns match the design** (the earlier differences D2, D5 and D11 were resolved by migration `AlignDefaultsAndIdentityKeyLengths`). All primary keys, foreign keys (targets), unique indexes, filtered indexes, CHECK constraints and the sequence match. The differences are:
+Result of comparing all 43 tables (363 columns) with the live schema produced by the migrations. **Names and data types of all 363 columns match the design, and nullability matches except for the two `client_type` columns (D12)** (the earlier differences D2, D5 and D11 were resolved by migration `AlignDefaultsAndIdentityKeyLengths`). All primary keys, foreign keys (targets), unique indexes, filtered indexes, CHECK constraints and the sequence match. The differences are:
 
 | # | Area | Approved design | Current implementation |
 |---|---|---|---|
@@ -100,6 +100,7 @@ Result of comparing all 43 tables (363 columns) with the live schema produced by
 | D9 | Collation | `qr_code` uses `Latin1_General_100_BIN2` | As designed. `locale` (Cms) and `language` (`user_settings`) use the database default collation (`SQL_Latin1_General_CP1_CI_AS` on the test server). |
 | D10 | Behavior behind audit columns (not a schema difference) | `created_by_user_id` / `updated_by_user_id` are set by the audit interceptor from the signed-in user | Only the Users & Identity module has a current-user port. In the other modules the interceptors set the timestamps only; `*_by` columns (`platform.system_settings.updated_by_user_id`, `family.family_links.created_by_user_id` / `updated_by_user_id`, etc.) stay NULL until a current-user port is added. `users.login_audit.ip_address` is never filled (policy Q16 open). |
 | D11 | Default `0` on counters (**resolved**) | `users.otp_challenges.attempt_count` and `resend_count` default to `0` | **Resolved by migration `AlignDefaultsAndIdentityKeyLengths`:** both columns now have the database default `0` (`CONVERT([tinyint],(0))`), as designed. |
+| D12 | `client_type` nullability | `users.user_sessions.client_type` and `users.login_audit.client_type` are NOT NULL, CHECK `Web, Mobile` | **Changed by migration `MakeClientTypeOptional`:** both columns are nullable and the CHECKs are `[client_type] IS NULL OR [client_type] IN ('Web','Mobile')`. `POST /api/auth/login`, `login/verify-otp`, `login/external` and `register/external` no longer take a client type, so only Quick Login sets it (`Mobile`), and their rows store NULL (no value is assumed). A session with no client type uses the shorter of `session.web_timeout_seconds` and `session.mobile_timeout_seconds`. Existing rows keep their value. |
 
 Not part of the comparison: the documented Mermaid diagram and relationship list now include the two `users.users` self-references (D7) and the delete-behavior note (D1).
 
@@ -1022,18 +1023,18 @@ None stated in the source.
 |---|---|---|---|---|---|---|
 | `id` | `uniqueidentifier` | Yes | No | No | Not Specified | Session id (also placed in the access token). |
 | `user_id` | `uniqueidentifier` | No | FK → users.id, delete behavior Not Specified in design; implementation: NO ACTION | No | Not Specified | Whose session. |
-| `client_type` | `varchar(6)` | No | No | No | Not Specified | Which client. Each has its own timeout setting. |
-| `device_id` | `varchar(100)` | No | No | Yes | Not Specified | The mobile device id. NULL for web. |
+| `client_type` | `varchar(6)` | No | No | Yes | Not Specified | Which client. Each has its own timeout setting. NULL when the sign-in endpoint takes no client type (password login, Google/Apple); such a session uses the shorter of the two timeouts. |
+| `device_id` | `varchar(100)` | No | No | Yes | Not Specified | The mobile device id. Filled by Quick Login and by Google/Apple registration when the app sends it; NULL for password login and Google/Apple sign-in, which take no device id. |
 | `refresh_token_hash` | `binary(32)` | No | No | No | Not Specified | SHA-256 of the refresh token. The token itself stays only on the device. On refresh the app hashes what it receives and looks it up. |
 | `issued_at` | `datetime2(3)` | No | No | No | Not Specified | When the session started. |
 | `last_used_at` | `datetime2(3)` | No | No | No | Not Specified | Last refresh. Used for the sliding expiry. |
-| `expires_at` | `datetime2(3)` | No | No | No | Not Specified | `last_used_at` + `session.web_timeout_seconds` or `session.mobile_timeout_seconds` (default one year). It moves forward on each use (sliding, C3). |
+| `expires_at` | `datetime2(3)` | No | No | No | Not Specified | `last_used_at` + `session.web_timeout_seconds` or `session.mobile_timeout_seconds` (the shorter of the two when `client_type` is NULL; default one year). It moves forward on each use (sliding, C3). |
 | `revoked_at` | `datetime2(3)` | No | No | Yes | Not Specified | When the session was ended. NULL = still valid (if not expired). |
 | `revoked_reason` | `varchar(30)` | No | No | Yes | Not Specified | Why it ended. Filled together with `revoked_at`. |
 
 **Constraints:**
 
-- `client_type`: CHECK Web, Mobile
+- `client_type`: CHECK Web, Mobile (or NULL)
 - `refresh_token_hash`: UQ
 - `revoked_reason`: CHECK UserLogout, PasswordChanged, SystemRevoked
 
@@ -1123,8 +1124,8 @@ filtered UQ `(device_id) WHERE is_enabled = 1`; UQ `key_fingerprint`; IX `(user_
 | `login_method` | `varchar(12)` | No | No | No | Not Specified | How the user tried to log in. |
 | `outcome` | `varchar(30)` | No | No | No | Not Specified | The result. Lets support see exactly why a login failed. |
 | `email_masked` | `nvarchar(254)` | No | No | Yes | Not Specified | The email typed, partly hidden (for example `s***@gmail.com`), as the privacy requirements ask. NULL for Quick Login. |
-| `client_type` | `varchar(6)` | No | No | No | Not Specified | Which client was used. |
-| `device_id` | `varchar(100)` | No | No | Yes | Not Specified | Mobile device id. NULL for web. |
+| `client_type` | `varchar(6)` | No | No | Yes | Not Specified | Which client was used. NULL when the endpoint takes no client type (password login, Google/Apple); only Quick Login records `Mobile`. |
+| `device_id` | `varchar(100)` | No | No | Yes | Not Specified | Mobile device id. Filled by Quick Login and by Google/Apple registration when the app sends it; NULL for password login and Google/Apple sign-in. |
 | `ip_address` | `varchar(45)` | No | No | Yes | Not Specified | Caller's IP address (45 characters fits IPv6). Nullable until the logging policy (Q16) says whether it may be stored. |
 | `occurred_at` | `datetime2(3)` | No | No | No | Not Specified | When the attempt happened. |
 
@@ -1132,7 +1133,7 @@ filtered UQ `(device_id) WHERE is_enabled = 1`; UQ `key_fingerprint`; IX `(user_
 
 - `login_method`: CHECK PasswordOtp, Google, Apple, QuickLogin
 - `outcome`: CHECK Success, InvalidCredentials, InvalidOtp, Locked, Inactive, SocialEmailExists, ... (final list fixed in code review)
-- `client_type`: CHECK Web, Mobile
+- `client_type`: CHECK Web, Mobile (or NULL)
 
 **Indexes:**
 

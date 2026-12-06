@@ -314,7 +314,6 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
                     b.Property<string>("ClientType")
-                        .IsRequired()
                         .HasMaxLength(6)
                         .IsUnicode(false)
                         .HasColumnType("varchar(6)")
@@ -370,7 +369,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     b.ToTable("login_audit", "users", t =>
                         {
-                            t.HasCheckConstraint("ck_login_audit_client_type", "[client_type] IN ('Web','Mobile')");
+                            t.HasCheckConstraint("ck_login_audit_client_type", "[client_type] IS NULL OR [client_type] IN ('Web','Mobile')");
 
                             t.HasCheckConstraint("ck_login_audit_method", "[login_method] IN ('PasswordOtp','Google','Apple','QuickLogin')");
 
@@ -910,7 +909,6 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasColumnName("id");
 
                     b.Property<string>("ClientType")
-                        .IsRequired()
                         .HasMaxLength(6)
                         .IsUnicode(false)
                         .HasColumnType("varchar(6)")
@@ -968,7 +966,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
 
                     b.ToTable("user_sessions", "users", t =>
                         {
-                            t.HasCheckConstraint("ck_user_sessions_client_type", "[client_type] IN ('Web','Mobile')");
+                            t.HasCheckConstraint("ck_user_sessions_client_type", "[client_type] IS NULL OR [client_type] IN ('Web','Mobile')");
 
                             t.HasCheckConstraint("ck_user_sessions_revoked_reason", "[revoked_reason] IS NULL OR [revoked_reason] IN ('UserLogout','PasswordChanged','SystemRevoked')");
                         });

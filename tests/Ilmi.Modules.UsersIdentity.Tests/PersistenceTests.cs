@@ -191,6 +191,18 @@ public class PersistenceTests(SqlServerFixture db)
     }
 
     [Fact]
+    public async Task Client_type_is_optional_but_still_limited_to_Web_or_Mobile()
+    {
+        // Password login and Google/Apple sign-in take no client type, so their sessions and audit rows store NULL.
+        Assert.Equal(["login_audit:YES", "user_sessions:YES"], (await Sql(
+            "SELECT TABLE_NAME + ':' + IS_NULLABLE AS [Value] FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'users' AND COLUMN_NAME = 'client_type'")).Order().ToList());
+        await using var ctx = db.NewContext();
+        var error = await SqlError(() => ctx.Database.ExecuteSqlRawAsync(
+            "INSERT users.login_audit (login_method, outcome, client_type, occurred_at) VALUES ('PasswordOtp', 'Success', 'Tablet', SYSUTCDATETIME())"));
+        Assert.Contains("ck_login_audit_client_type", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Seeding_is_repeatable_and_creates_no_duplicates()
     {
         await using var ctx = db.NewContext();

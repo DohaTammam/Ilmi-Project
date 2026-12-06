@@ -334,7 +334,7 @@ Application/
   Controllers inject the handler interface directly.
 - **A command or query is a `sealed record`** implementing `ICommand<TResponse>` or `IQuery<TResponse>`. Use `Unit` when there is nothing to return.
   ```csharp
-  public sealed record LoginWithPasswordCommand(string Email, string Password, ClientType ClientType = ClientType.Web) : ICommand<OtpRequestedDto>;
+  public sealed record LoginWithPasswordCommand(string Email, string Password) : ICommand<OtpRequestedDto>;
   public sealed record GetMyProfileQuery : IQuery<UserProfileDto>;
   ```
 - **The command record is also the HTTP request body** (see [section 7](#7-api--presentation-layer-rules)). Parameters are primitive or enum types, never entities.

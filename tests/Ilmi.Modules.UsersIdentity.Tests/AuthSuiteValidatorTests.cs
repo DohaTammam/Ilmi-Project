@@ -58,20 +58,18 @@ public class AuthSuiteValidatorTests(ITestOutputHelper output)
         Assert.False(tooLong.IsValid);
     }
 
-    [Fact(DisplayName = "LOG-005 Login OTP verification requires a valid email, a code of at most 10 characters, a defined client type and a device id of at most 100")]
+    [Fact(DisplayName = "LOG-005 Login OTP verification requires a valid email, a code of at most 10 characters")]
     public void LOG_005()
     {
         var v = new VerifyLoginOtpValidator();
-        var good = new VerifyLoginOtpCommand("user@example.com", "1234", ClientType.Web, null);
+        var good = new VerifyLoginOtpCommand("user@example.com", "1234");
         Assert.True(v.Validate(good).IsValid);
         var cases = new Dictionary<string, VerifyLoginOtpCommand>
         {
             ["empty code"] = good with { Code = "" },
             ["blank code"] = good with { Code = "   " },
             ["11-character code"] = good with { Code = new string('1', 11) },
-            ["bad email"] = good with { Email = "nope" },
-            ["undefined client type"] = good with { ClientType = (ClientType)99 },
-            ["101-character device id"] = good with { DeviceId = new string('d', 101) }
+            ["bad email"] = good with { Email = "nope" }
         };
         foreach (var (name, cmd) in cases)
         {
