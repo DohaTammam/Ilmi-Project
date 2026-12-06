@@ -1,13 +1,17 @@
 using FluentValidation;
+using Ilmi.Modules.Platform.Application.Services;
+using Ilmi.Modules.Platform.Contracts.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Ilmi.Modules.Platform.Application;
 
 public static class DependencyInjection
 {
-    /// <summary>Registers the handlers and validators of the Platform module.</summary>
+    /// <summary>Registers the handlers, validators and the application-level public Contracts of the Platform module.</summary>
     public static IServiceCollection AddPlatformApplication(this IServiceCollection services)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly, ServiceLifetime.Scoped, includeInternalTypes: true);
 
         // command / query handlers
@@ -16,6 +20,9 @@ public static class DependencyInjection
                          (i.GetGenericTypeDefinition() == typeof(SharedKernel.Application.ICommandHandler<,>) ||
                           i.GetGenericTypeDefinition() == typeof(SharedKernel.Application.IQueryHandler<,>))))
                 services.AddScoped(i, type);
+
+        // public Contracts (for Support and any future module that links files)
+        services.AddScoped<IAttachmentDirectory, AttachmentDirectoryService>();
         return services;
     }
 }
