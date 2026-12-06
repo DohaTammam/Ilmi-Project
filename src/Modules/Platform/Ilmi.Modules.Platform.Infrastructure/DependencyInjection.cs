@@ -16,6 +16,8 @@ public static class DependencyInjection
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", PlatformDbContext.Schema))
             .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
         services.AddScoped<Ilmi.Modules.Platform.Contracts.Services.ICountryDirectory, CountryDirectory>();
+        services.AddScoped<Ilmi.Modules.Platform.Contracts.Services.ISettingsDirectory, SettingsDirectory>();
+        services.AddScoped<Ilmi.Modules.Platform.Application.Abstractions.ICountryRepository, CountryRepository>();
         return services;
     }
 }

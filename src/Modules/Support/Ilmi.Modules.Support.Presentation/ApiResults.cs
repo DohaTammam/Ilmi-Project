@@ -1,0 +1,32 @@
+using Ilmi.SharedKernel.Domain;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Ilmi.Modules.Support.Presentation;
+
+/// <summary>Maps application results to HTTP. Failures become RFC 7807 problem details carrying a stable <c>code</c> (same mapping as every module).</summary>
+public static class ApiResults
+{
+    public static IActionResult ToActionResult<T>(this Result<T> result, ControllerBase c) =>
+        result.IsSuccess ? c.Ok(result.Value) : Problem(result.Error!, c);
+
+    public static IActionResult ToCreated<T>(this Result<T> result, ControllerBase c) =>
+        result.IsSuccess ? c.StatusCode(StatusCodes.Status201Created, result.Value) : Problem(result.Error!, c);
+
+    private static IActionResult Problem(Error error, ControllerBase c)
+    {
+        var status = error.Type switch
+        {
+            ErrorType.Validation => StatusCodes.Status400BadRequest,
+            ErrorType.NotFound => StatusCodes.Status404NotFound,
+            ErrorType.Conflict => StatusCodes.Status409Conflict,
+            ErrorType.Unauthorized => StatusCodes.Status401Unauthorized,
+            ErrorType.Forbidden => StatusCodes.Status403Forbidden,
+            ErrorType.Locked => StatusCodes.Status423Locked,
+            _ => StatusCodes.Status400BadRequest
+        };
+        var problem = new ProblemDetails { Status = status, Title = error.Code, Detail = error.Message };
+        problem.Extensions["code"] = error.Code;
+        return new ObjectResult(problem) { StatusCode = status };
+    }
+}

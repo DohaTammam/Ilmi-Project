@@ -2,8 +2,12 @@
 using Ilmi.Modules.Cms.Infrastructure;
 using Ilmi.Modules.Family.Infrastructure;
 using Ilmi.Modules.Notifications.Infrastructure;
+using Ilmi.Modules.Platform.Application;
 using Ilmi.Modules.Platform.Infrastructure;
+using Ilmi.Modules.Platform.Presentation;
+using Ilmi.Modules.Support.Application;
 using Ilmi.Modules.Support.Infrastructure;
+using Ilmi.Modules.Support.Presentation;
 using Ilmi.Modules.UsersIdentity.Application;
 using Ilmi.Modules.UsersIdentity.Infrastructure;
 using Ilmi.Modules.UsersIdentity.Infrastructure.ExternalServices;
@@ -42,6 +46,12 @@ builder.Services.AddNotificationsInfrastructure(config.GetConnectionString("Noti
 builder.Services.AddFamilyInfrastructure(config.GetConnectionString("Family") ?? connectionString);
 builder.Services.AddCmsInfrastructure(config.GetConnectionString("Cms") ?? connectionString);
 builder.Services.AddSupportInfrastructure(config.GetConnectionString("Support") ?? connectionString);
+
+// ---- Use cases and APIs of Platform (country lookup, settings contract) and Support (Contact Us).
+builder.Services.AddPlatformApplication();
+builder.Services.AddPlatformPresentation();
+builder.Services.AddSupportApplication();
+builder.Services.AddSupportPresentation();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>

@@ -9,11 +9,13 @@
   <ItemGroup>
     <ProjectReference Include="..\Ilmi.Modules.Support.Domain\Ilmi.Modules.Support.Domain.csproj" />
     <ProjectReference Include="..\Ilmi.Modules.Support.Contracts\Ilmi.Modules.Support.Contracts.csproj" />
+    <ProjectReference Include="..\..\Platform\Ilmi.Modules.Platform.Contracts\Ilmi.Modules.Platform.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Ilmi.SharedKernel\Ilmi.SharedKernel.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="FluentValidation" Version="12.2.0" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
   </ItemGroup>
 
 </Project>

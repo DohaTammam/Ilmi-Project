@@ -307,6 +307,53 @@ namespace Ilmi.Modules.Support.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_ticket_types_code");
 
                     b.ToTable("ticket_types", "support");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = (short)1,
+                            Code = "Feedback",
+                            IsActive = true,
+                            NameAr = "الملاحظات",
+                            NameEn = "Feedback",
+                            SortOrder = (short)1
+                        },
+                        new
+                        {
+                            Id = (short)2,
+                            Code = "BugReport",
+                            IsActive = true,
+                            NameAr = "إبلاغ عن مشكلة تقنية",
+                            NameEn = "Bug Report",
+                            SortOrder = (short)2
+                        },
+                        new
+                        {
+                            Id = (short)3,
+                            Code = "Inquiry",
+                            IsActive = true,
+                            NameAr = "استفسار",
+                            NameEn = "Inquiry",
+                            SortOrder = (short)3
+                        },
+                        new
+                        {
+                            Id = (short)4,
+                            Code = "Complaint",
+                            IsActive = true,
+                            NameAr = "الشكاوى",
+                            NameEn = "Complaints",
+                            SortOrder = (short)4
+                        },
+                        new
+                        {
+                            Id = (short)5,
+                            Code = "Other",
+                            IsActive = true,
+                            NameAr = "اخرى",
+                            NameEn = "Other",
+                            SortOrder = (short)5
+                        });
                 });
 
             modelBuilder.Entity("Ilmi.Modules.Support.Domain.Entities.SupportTicket", b =>
