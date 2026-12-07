@@ -1,4 +1,6 @@
+using Ilmi.Modules.Platform.Application.Abstractions;
 using Ilmi.SharedKernel.Domain;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,6 +11,9 @@ public static class ApiResults
 {
     public static IActionResult ToActionResult<T>(this Result<T> result, ControllerBase c) =>
         result.IsSuccess ? c.Ok(result.Value) : Problem(result.Error!, c);
+
+    public static IActionResult ToCreated<T>(this Result<T> result, ControllerBase c) =>
+        result.IsSuccess ? c.StatusCode(StatusCodes.Status201Created, result.Value) : Problem(result.Error!, c);
 
     private static IActionResult Problem(Error error, ControllerBase c)
     {
@@ -25,5 +30,25 @@ public static class ApiResults
         var problem = new ProblemDetails { Status = status, Title = error.Code, Detail = error.Message };
         problem.Extensions["code"] = error.Code;
         return new ObjectResult(problem) { StatusCode = status };
+    }
+}
+
+/// <summary>A Platform integration that is not configured yet (file storage) answers 503, never a silent success.</summary>
+public sealed class IntegrationExceptionHandler : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
+    {
+        if (exception is not ExternalIntegrationException integration) return false;
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status503ServiceUnavailable,
+            Title = "integration.not_configured",
+            Detail = integration.Message
+        };
+        problem.Extensions["code"] = "integration.not_configured";
+        problem.Extensions["integration"] = integration.Integration;
+        await context.Response.WriteAsJsonAsync(problem, ct);
+        return true;
     }
 }

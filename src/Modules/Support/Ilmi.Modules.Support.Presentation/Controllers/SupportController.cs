@@ -21,6 +21,13 @@ public sealed class SupportController : ControllerBase
         [FromServices] IQueryHandler<GetTicketTypesQuery, IReadOnlyList<TicketTypeDto>> handler, CancellationToken ct) =>
         (await handler.HandleAsync(new GetTicketTypesQuery(), ct)).ToActionResult(this);
 
+    /// <summary>The ticket states with their English and Arabic names, in display order. Only <c>Submitted</c> exists in Phase 1. Public.</summary>
+    [HttpGet("ticket-statuses")]
+    [ProducesResponseType<IReadOnlyList<TicketStatusDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetTicketStatuses(
+        [FromServices] IQueryHandler<GetTicketStatusesQuery, IReadOnlyList<TicketStatusDto>> handler, CancellationToken ct) =>
+        (await handler.HandleAsync(new GetTicketStatusesQuery(), ct)).ToActionResult(this);
+
     /// <summary>
     /// Submits a Contact Us ticket and returns its five-digit number. Public: a valid session bearer token, when sent, links the
     /// ticket to that user (the session scheme runs, but [AllowAnonymous] lets guests and invalid tokens through as guests).

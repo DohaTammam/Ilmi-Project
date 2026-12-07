@@ -9,9 +9,10 @@ namespace Ilmi.Modules.Platform.Application;
 public static class DependencyInjection
 {
     /// <summary>Registers the handlers, validators and the application-level public Contracts of the Platform module.</summary>
-    public static IServiceCollection AddPlatformApplication(this IServiceCollection services)
+    public static IServiceCollection AddPlatformApplication(this IServiceCollection services, AttachmentUploadOptions? uploads = null)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(uploads ?? new AttachmentUploadOptions());
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly, ServiceLifetime.Scoped, includeInternalTypes: true);
 
         // command / query handlers

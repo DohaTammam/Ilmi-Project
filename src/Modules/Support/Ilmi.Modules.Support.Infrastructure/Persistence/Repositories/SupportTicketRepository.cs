@@ -13,4 +13,7 @@ public sealed class SupportTicketRepository(SupportDbContext db) : ISupportTicke
 
     public async Task<IReadOnlyList<TicketType>> GetTicketTypesAsync(CancellationToken ct) =>
         await db.TicketTypes.AsNoTracking().ToListAsync(ct);
+
+    public async Task<IReadOnlyList<TicketStatus>> GetTicketStatusesAsync(CancellationToken ct) =>
+        await db.TicketStatuses.AsNoTracking().ToListAsync(ct);
 }

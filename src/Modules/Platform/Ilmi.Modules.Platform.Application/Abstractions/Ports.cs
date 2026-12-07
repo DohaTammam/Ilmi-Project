@@ -9,6 +9,21 @@ public interface ICountryRepository
     Task<IReadOnlyList<CountryCallingCode>> GetActiveAsync(CancellationToken ct);
 }
 
+/// <summary>platform.system_settings. Settings are created by the seed only; their values change through tracked entities + unit of work.</summary>
+public interface ISettingRepository
+{
+    /// <summary>All settings, read-only.</summary>
+    Task<IReadOnlyList<SystemSetting>> GetAllAsync(CancellationToken ct);
+    /// <summary>Tracked.</summary>
+    Task<SystemSetting?> GetAsync(string key, CancellationToken ct);
+}
+
+/// <summary>The signed-in user of the request, if any (from the Users &amp; Identity session).</summary>
+public interface ICurrentUser
+{
+    Guid? UserId { get; }
+}
+
 /// <summary>platform.attachments. Rows are added once; the only later change is the soft delete (tracked entity + unit of work).</summary>
 public interface IAttachmentRepository
 {

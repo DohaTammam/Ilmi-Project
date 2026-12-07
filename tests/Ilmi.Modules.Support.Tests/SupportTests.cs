@@ -68,6 +68,28 @@ public class SupportFlowTests(SqlServerFixture db)
     }
 
     [Fact]
+    public async Task Ticket_statuses_list_the_active_states_in_order_and_hide_inactive_ones()
+    {
+        await using var app = new SupportTestApp(db);
+        var statuses = (await app.Query(new GetTicketStatusesQuery())).Value;
+        var submitted = Assert.Single(statuses);                                     // Phase 1 seeds Submitted only
+        Assert.Equal((TicketStatusCodes.Submitted, "Submitted", "تم الإرسال"), (submitted.Code, submitted.NameEn, submitted.NameAr));
+
+        await using var ctx = db.NewContext();
+        await ctx.Database.ExecuteSqlRawAsync(
+            "INSERT support.ticket_statuses (code, name_en, name_ar, sort_order, is_active) VALUES ('ZTestHidden', N'Hidden', N'مخفي', 0, 0), ('ZTestFirst', N'First', N'أول', 0, 1)");
+        try
+        {
+            var codes = (await app.Query(new GetTicketStatusesQuery())).Value.Select(s => s.Code).ToArray();
+            Assert.Equal(["ZTestFirst", TicketStatusCodes.Submitted], codes);        // sort_order first; inactive left out
+        }
+        finally
+        {
+            await ctx.Database.ExecuteSqlRawAsync("DELETE FROM support.ticket_statuses WHERE code IN ('ZTestHidden', 'ZTestFirst')");
+        }
+    }
+
+    [Fact]
     public async Task A_guest_ticket_is_stored_as_typed_with_a_five_digit_number_and_the_Submitted_status()
     {
         await using var app = new SupportTestApp(db);
@@ -169,6 +191,17 @@ public class SupportHttpTests(SqlServerFixture db)
         var response = await factory.CreateClient().GetAsync("/api/support/ticket-types");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(5, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Ticket_statuses_are_public()
+    {
+        await using var factory = Factory();
+        var response = await factory.CreateClient().GetAsync("/api/support/ticket-statuses");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var item = Assert.Single((await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray());
+        Assert.Equal("code,nameAr,nameEn", string.Join(",", item.EnumerateObject().Select(p => p.Name).Order()));
+        Assert.Equal("Submitted", item.GetProperty("code").GetString());
     }
 
     [Fact]

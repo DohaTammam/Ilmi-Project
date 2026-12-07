@@ -8,6 +8,7 @@ public interface ISupportTicketRepository
     void Add(SupportTicket ticket);
     Task<TicketType?> GetTicketTypeAsync(short id, CancellationToken ct);
     Task<IReadOnlyList<TicketType>> GetTicketTypesAsync(CancellationToken ct);
+    Task<IReadOnlyList<TicketStatus>> GetTicketStatusesAsync(CancellationToken ct);
 }
 
 /// <summary>The only way the Support use cases commit.</summary>
