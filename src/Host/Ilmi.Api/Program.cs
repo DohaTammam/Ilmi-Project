@@ -1,7 +1,10 @@
 ﻿using System.Security.Cryptography;
 using Ilmi.Modules.Cms.Infrastructure;
 using Ilmi.Modules.Family.Infrastructure;
+using Ilmi.Modules.Notifications.Application;
 using Ilmi.Modules.Notifications.Infrastructure;
+using Ilmi.Modules.Notifications.Infrastructure.ExternalServices;
+using Ilmi.Modules.Notifications.Presentation;
 using Ilmi.Modules.Platform.Application;
 using Ilmi.Modules.Platform.Infrastructure;
 using Ilmi.Modules.Platform.Presentation;
@@ -42,7 +45,11 @@ builder.Services.AddUsersIdentityPresentation();
 // ---- Other modules' persistence. One database, one schema per module. Each module may use its own connection string
 // (ConnectionStrings:Platform, :Notifications, :Family, :Cms, :Support); without one, the Users & Identity connection is used.
 builder.Services.AddPlatformInfrastructure(config.GetConnectionString("Platform") ?? connectionString);
-builder.Services.AddNotificationsInfrastructure(config.GetConnectionString("Notifications") ?? connectionString);
+// Notifications:Crypto:PayloadEncryptionKey (Base64, 32 bytes) encrypts the email outbox payloads; a secret like the Users keys.
+var notificationsCrypto = config.GetSection("Notifications:Crypto").Get<NotificationsCryptoOptions>() ?? new NotificationsCryptoOptions();
+if (builder.Environment.IsDevelopment())
+    notificationsCrypto.PayloadEncryptionKey ??= Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));   // pending deliveries do not survive a restart
+builder.Services.AddNotificationsInfrastructure(config.GetConnectionString("Notifications") ?? connectionString, notificationsCrypto);
 builder.Services.AddFamilyInfrastructure(config.GetConnectionString("Family") ?? connectionString);
 builder.Services.AddCmsInfrastructure(config.GetConnectionString("Cms") ?? connectionString);
 builder.Services.AddSupportInfrastructure(config.GetConnectionString("Support") ?? connectionString);
@@ -52,6 +59,9 @@ builder.Services.AddPlatformApplication();
 builder.Services.AddPlatformPresentation();
 builder.Services.AddSupportApplication();
 builder.Services.AddSupportPresentation();
+// Notifications: the in-app notification centre (UC020) and the INotificationPublisher contract (outbox, no sender yet).
+builder.Services.AddNotificationsApplication();
+builder.Services.AddNotificationsPresentation();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>
