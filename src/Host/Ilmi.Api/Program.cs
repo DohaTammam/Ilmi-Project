@@ -1,5 +1,7 @@
 ﻿using System.Security.Cryptography;
+using Ilmi.Modules.Cms.Application;
 using Ilmi.Modules.Cms.Infrastructure;
+using Ilmi.Modules.Cms.Presentation;
 using Ilmi.Modules.Family.Infrastructure;
 using Ilmi.Modules.Notifications.Application;
 using Ilmi.Modules.Notifications.Infrastructure;
@@ -62,6 +64,9 @@ builder.Services.AddSupportPresentation();
 // Notifications: the in-app notification centre (UC020) and the INotificationPublisher contract (outbox, no sender yet).
 builder.Services.AddNotificationsApplication();
 builder.Services.AddNotificationsPresentation();
+// Cms: read APIs over the local CMS cache (pages, Explore, Updates, events) and mobile onboarding. No sync job yet (Q26/Q2).
+builder.Services.AddCmsApplication();
+builder.Services.AddCmsPresentation();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>

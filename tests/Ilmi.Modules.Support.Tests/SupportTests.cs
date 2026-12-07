@@ -105,7 +105,8 @@ public class SupportFlowTests(SqlServerFixture db)
         Assert.Equal(("Sara", "Alharbi", "sara@example.com"), (stored.FirstName, stored.LastName, stored.Email));
         Assert.Equal(((short)3, (short)1, "512345678"), (stored.TicketTypeId, stored.MobileCountryId, stored.MobileNationalNumber));
         Assert.Null(stored.Title);                                                   // deferred (Q15)
-        Assert.Equal(stored.SubmittedAt, stored.CreatedAt);
+        // submitted_at comes from the handler, created_at from the save a moment later (separate clock reads).
+        Assert.InRange(stored.CreatedAt - stored.SubmittedAt, TimeSpan.Zero, TimeSpan.FromSeconds(5));
     }
 
     [Fact]
