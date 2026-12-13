@@ -303,21 +303,19 @@ public class PersistenceTests(SqlServerFixture db)
     }
 
     [Fact]
-    public async Task Mobile_e164_is_unique_across_all_External_accounts_children_included()
+    public async Task Mobile_e164_may_be_shared_by_several_accounts_since_BR05_and_stays_indexed()
     {
+        // BR05: dependents may share a mobile number (usually the Parent's). The database therefore no longer enforces uniqueness;
+        // self-registration still refuses a mobile in use in the application (registration.mobile_taken, see the registration tests).
         var mobile = TestApp.NewMobile();
         var adult = await Save(NewUser(new DateOnly(1985, 1, 1), mobile));
         Assert.Equal(LifeStage.Adult, adult.LifeStage);
         Assert.Equal("+966" + mobile, adult.MobileE164);
+        foreach (var dob in new[] { new DateOnly(2016, 1, 1), new DateOnly(2011, 1, 1) })   // a Child and a Teen with the same number
+            Assert.Equal("+966" + mobile, (await Save(NewUser(dob, mobile))).MobileE164);
 
-        await using var ctx = db.NewContext();
-        foreach (var dob in new[] { new DateOnly(2016, 1, 1), new DateOnly(2011, 1, 1), new DateOnly(1990, 1, 1) })   // a Child, a Teen, another Adult
-        {
-            ctx.ChangeTracker.Clear();
-            ctx.AddAccount(NewUser(dob, mobile));
-            var ex = await Assert.ThrowsAsync<DbUpdateException>(() => ctx.SaveChangesAsync());
-            Assert.Contains("ux_external_user_profiles_mobile_e164", ex.GetBaseException().Message);
-        }
+        var indexes = await Sql("SELECT name + ':' + CAST(is_unique AS varchar) AS [Value] FROM sys.indexes WHERE object_id = OBJECT_ID('users.external_user_profiles') AND name LIKE '%mobile_e164%'");
+        Assert.Equal(["ix_external_user_profiles_mobile_e164:0"], indexes);
     }
 
     [Fact]

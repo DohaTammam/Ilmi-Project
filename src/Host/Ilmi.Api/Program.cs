@@ -2,7 +2,9 @@
 using Ilmi.Modules.Cms.Application;
 using Ilmi.Modules.Cms.Infrastructure;
 using Ilmi.Modules.Cms.Presentation;
+using Ilmi.Modules.Family.Application;
 using Ilmi.Modules.Family.Infrastructure;
+using Ilmi.Modules.Family.Presentation;
 using Ilmi.Modules.Notifications.Application;
 using Ilmi.Modules.Notifications.Infrastructure;
 using Ilmi.Modules.Notifications.Infrastructure.ExternalServices;
@@ -67,6 +69,9 @@ builder.Services.AddNotificationsPresentation();
 // Cms: read APIs over the local CMS cache (pages, Explore, Updates, events) and mobile onboarding. No sync job yet (Q26/Q2).
 builder.Services.AddCmsApplication();
 builder.Services.AddCmsPresentation();
+// Family: Add Dependent (UC013) and the family list. Uses the Users & Identity and Notifications Contracts.
+builder.Services.AddFamilyApplication();
+builder.Services.AddFamilyPresentation();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o =>

@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddScoped<IUserDirectory, UserDirectoryService>();
         services.AddScoped<IUserRuleService, UserRuleService>();
         services.AddScoped<IAddDependentLockout, AddDependentLockoutService>();
+        services.AddScoped<IDependentAccounts, DependentAccountService>();
         return services;
     }
 }

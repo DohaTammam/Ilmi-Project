@@ -241,8 +241,7 @@ namespace Ilmi.Modules.UsersIdentity.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_external_user_profiles_avatar_id");
 
                     b.HasIndex("MobileE164")
-                        .IsUnique()
-                        .HasDatabaseName("ux_external_user_profiles_mobile_e164");
+                        .HasDatabaseName("ix_external_user_profiles_mobile_e164");
 
                     b.HasIndex("QrCode")
                         .IsUnique()
