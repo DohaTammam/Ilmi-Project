@@ -10,10 +10,11 @@ public sealed record IssuedSession(Guid SessionId, Guid UserId, string Token, Da
 /// <summary>
 /// Creates and revokes sessions. The token is opaque and shown once; only its SHA-256 is stored.
 /// A session slides: it expires after session.web_timeout_seconds / session.mobile_timeout_seconds (default one year) without use, or when it is revoked.
+/// A session without a client type uses the shorter of the two.
 /// </summary>
 public sealed class SessionService(ISessionRepository sessions, ITokenService tokens, TimeProvider clock, IdentitySecurityOptions options)
 {
-    public IssuedSession Create(Guid userId, ClientType clientType, string? deviceId)
+    public IssuedSession Create(Guid userId, ClientType? clientType, string? deviceId)
     {
         var token = tokens.GenerateToken();
         var session = UserSession.Create(userId, clientType, deviceId, tokens.HashToken(token), clock.GetUtcNow().UtcDateTime, options.SessionTimeout(clientType));

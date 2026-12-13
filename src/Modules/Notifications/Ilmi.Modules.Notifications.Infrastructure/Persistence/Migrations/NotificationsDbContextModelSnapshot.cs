@@ -235,6 +235,58 @@ namespace Ilmi.Modules.Notifications.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_notification_templates_category", "[category] IN ('Account','Security','Marketing','Newsletter')");
                         });
+
+                    b.HasData(
+                        new
+                        {
+                            Code = "MSG001",
+                            Category = "Account",
+                            CreatedAt = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Self-registration completed (UC002)",
+                            IsActive = true,
+                            ShowsInApp = true,
+                            UpdatedOn = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "MSG002",
+                            Category = "Security",
+                            CreatedAt = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Password changed or reset (UC008, Forgot Password)",
+                            IsActive = true,
+                            ShowsInApp = true,
+                            UpdatedOn = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "MSG003",
+                            Category = "Account",
+                            CreatedAt = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Dependent account created by a Parent (UC013)",
+                            IsActive = true,
+                            ShowsInApp = true,
+                            UpdatedOn = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "MSG004",
+                            Category = "Account",
+                            CreatedAt = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Account linked to a parent (UC014)",
+                            IsActive = true,
+                            ShowsInApp = true,
+                            UpdatedOn = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Code = "MSG005",
+                            Category = "Account",
+                            CreatedAt = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Dependent self-unlinked; sent to the former parents (UC016)",
+                            IsActive = true,
+                            ShowsInApp = true,
+                            UpdatedOn = new DateTime(2026, 12, 7, 0, 0, 0, 0, DateTimeKind.Utc)
+                        });
                 });
 
             modelBuilder.Entity("Ilmi.Modules.Notifications.Domain.Entities.PushDeviceToken", b =>

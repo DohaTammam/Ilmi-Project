@@ -147,7 +147,7 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         var (userId, email, password) = await app.RegisterAsync();
         await app.Send(new LoginWithPasswordCommand(email, password));
 
-        var r = await app.Send(new VerifyLoginOtpCommand(email, app.Email.LastOtp!, ClientType.Web, null));
+        var r = await app.Send(new VerifyLoginOtpCommand(email, app.Email.LastOtp!));
 
         Assert.True(r.IsSuccess, r.Error?.Message);
         var session = r.Value;
@@ -172,7 +172,7 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         await app.Send(new LoginWithPasswordCommand(email, password));
         var before = await AuditCount(LoginOutcome.InvalidOtp);
 
-        var r = await app.Send(new VerifyLoginOtpCommand(email, Wrong(app.Email.LastOtp!), ClientType.Web, null));
+        var r = await app.Send(new VerifyLoginOtpCommand(email, Wrong(app.Email.LastOtp!)));
 
         Obs.Write(output, $"error={r.Error?.Code} type={r.Error?.Type}");
         Assert.Equal("otp.invalid_or_expired", r.Error!.Code);
@@ -190,7 +190,7 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         var code = app.Email.LastOtp!;
 
         app.Clock.Advance(TimeSpan.FromSeconds(180));
-        var expired = await app.Send(new VerifyLoginOtpCommand(email, code, ClientType.Web, null));
+        var expired = await app.Send(new VerifyLoginOtpCommand(email, code));
 
         Obs.Write(output, $"at 180 s: {expired.Error?.Code}");
         Assert.Equal("otp.invalid_or_expired", expired.Error!.Code);
@@ -200,7 +200,7 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         var (_, email2, password2) = await app2.RegisterAsync();
         await app2.Send(new LoginWithPasswordCommand(email2, password2));
         app2.Clock.Advance(TimeSpan.FromSeconds(179));
-        var inTime = await app2.Send(new VerifyLoginOtpCommand(email2, app2.Email.LastOtp!, ClientType.Web, null));
+        var inTime = await app2.Send(new VerifyLoginOtpCommand(email2, app2.Email.LastOtp!));
         Obs.Write(output, $"at 179 s: success={inTime.IsSuccess}");
         Assert.True(inTime.IsSuccess);
     }
@@ -213,8 +213,8 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         await app.Send(new LoginWithPasswordCommand(email, password));
         var code = app.Email.LastOtp!;
 
-        var first = await app.Send(new VerifyLoginOtpCommand(email, code, ClientType.Web, null));
-        var replay = await app.Send(new VerifyLoginOtpCommand(email, code, ClientType.Web, null));
+        var first = await app.Send(new VerifyLoginOtpCommand(email, code));
+        var replay = await app.Send(new VerifyLoginOtpCommand(email, code));
 
         Obs.Write(output, $"first success={first.IsSuccess}; replay={replay.Error?.Code}");
         Assert.True(first.IsSuccess);
@@ -235,8 +235,8 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         var codeB = app.Email.LastOtp!;
         if (codeA == codeB) { app.Clock.Advance(TimeSpan.FromSeconds(1)); await app.Send(new LoginWithPasswordCommand(emailB, passwordB)); codeB = app.Email.LastOtp!; }
 
-        var crossed = await app.Send(new VerifyLoginOtpCommand(emailB, codeA, ClientType.Web, null));
-        var own = await app.Send(new VerifyLoginOtpCommand(emailA, codeA, ClientType.Web, null));
+        var crossed = await app.Send(new VerifyLoginOtpCommand(emailB, codeA));
+        var own = await app.Send(new VerifyLoginOtpCommand(emailA, codeA));
 
         Obs.Write(output, $"A's code on B's email: {crossed.Error?.Code}; A's code on A's email: success={own.IsSuccess}");
         Assert.True(codeA != codeB || crossed.IsFailure);
@@ -251,14 +251,14 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         var (_, email, _) = await app.RegisterAsync();                      // no Login challenge exists yet
         Assert.True((await app.Send(new RequestPasswordResetCommand(email))).IsSuccess);
         var resetCode = app.Email.LastOtp!;
-        var viaReset = await app.Send(new VerifyLoginOtpCommand(email, resetCode, ClientType.Web, null));
+        var viaReset = await app.Send(new VerifyLoginOtpCommand(email, resetCode));
 
         var registrationCode = await app.WithScope(async sp =>
         {
             await sp.GetRequiredService<OtpService>().IssueAsync(OtpPurpose.Registration, email, null, null, null, default);
             return app.Email.LastOtp!;
         });
-        var viaRegistration = await app.Send(new VerifyLoginOtpCommand(email, registrationCode, ClientType.Web, null));
+        var viaRegistration = await app.Send(new VerifyLoginOtpCommand(email, registrationCode));
 
         Obs.Write(output, $"password-reset code: {viaReset.Error?.Code}; registration code: {viaRegistration.Error?.Code}");
         Assert.Equal("otp.invalid_or_expired", viaReset.Error!.Code);
@@ -271,9 +271,9 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         await using var app = new TestApp(db);
         var (_, email, password) = await app.RegisterAsync();
         await app.Send(new LoginWithPasswordCommand(email, password));
-        var wrong = await app.Send(new VerifyLoginOtpCommand(email, Wrong(app.Email.LastOtp!), ClientType.Web, null));
+        var wrong = await app.Send(new VerifyLoginOtpCommand(email, Wrong(app.Email.LastOtp!)));
 
-        var unknown = await app.Send(new VerifyLoginOtpCommand(TestApp.NewEmail(), "1234", ClientType.Web, null));
+        var unknown = await app.Send(new VerifyLoginOtpCommand(TestApp.NewEmail(), "1234"));
 
         Obs.Write(output, $"unknown email: {unknown.Error?.Code}; wrong code: {wrong.Error?.Code}");
         Assert.Equal(wrong.Error, unknown.Error);
@@ -287,9 +287,9 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         await app.Send(new LoginWithPasswordCommand(email, password));
         var code = app.Email.LastOtp!;
 
-        var empty = await app.Send(new VerifyLoginOtpCommand(email, "", ClientType.Web, null));
-        var letters = await app.Send(new VerifyLoginOtpCommand(email, "abcd", ClientType.Web, null));
-        var padded = await app.Send(new VerifyLoginOtpCommand(email, $"  {code}  ", ClientType.Web, null));
+        var empty = await app.Send(new VerifyLoginOtpCommand(email, ""));
+        var letters = await app.Send(new VerifyLoginOtpCommand(email, "abcd"));
+        var padded = await app.Send(new VerifyLoginOtpCommand(email, $"  {code}  "));
 
         Obs.Write(output, $"empty: {empty.Error?.Code}; letters: {letters.Error?.Code}; padded correct code: success={padded.IsSuccess}");
         Assert.Equal("validation.failed", empty.Error!.Code);
@@ -305,7 +305,7 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         await app.Send(new LoginWithPasswordCommand(email, password));
         Assert.True((await app.Send(new DeactivateAccountCommand(userId))).IsSuccess);
 
-        var r = await app.Send(new VerifyLoginOtpCommand(email, app.Email.LastOtp!, ClientType.Web, null));
+        var r = await app.Send(new VerifyLoginOtpCommand(email, app.Email.LastOtp!));
 
         Obs.Write(output, $"error={r.Error?.Code}");
         Assert.Equal("auth.account_inactive", r.Error!.Code);
@@ -322,10 +322,10 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         var good = app.Email.LastOtp!;
         var wrong = Wrong(good);
         var codes = new List<string>();
-        for (var i = 0; i < 5; i++) codes.Add((await app.Send(new VerifyLoginOtpCommand(email, wrong, ClientType.Web, null))).Error!.Code);
+        for (var i = 0; i < 5; i++) codes.Add((await app.Send(new VerifyLoginOtpCommand(email, wrong))).Error!.Code);
         var sent = app.Email.OtpCount;
 
-        var correct = await app.Send(new VerifyLoginOtpCommand(email, good, ClientType.Web, null));
+        var correct = await app.Send(new VerifyLoginOtpCommand(email, good));
         var relogin = await app.Send(new LoginWithPasswordCommand(email, password));
 
         Obs.Write(output, $"attempts: {string.Join(", ", codes)}; correct code: {correct.Error?.Code}; new password login: {relogin.Error?.Code} ({relogin.Error?.Type}); emails sent={app.Email.OtpCount - sent}");
@@ -343,11 +343,11 @@ public class AuthSuiteLoginTests(SqlServerFixture db, ITestOutputHelper output)
         await using var app = new TestApp(db);
         var (_, email, password) = await app.RegisterAsync();
         await app.Send(new LoginWithPasswordCommand(email, password));
-        for (var i = 0; i < 5; i++) await app.Send(new VerifyLoginOtpCommand(email, Wrong(app.Email.LastOtp!), ClientType.Web, null));
+        for (var i = 0; i < 5; i++) await app.Send(new VerifyLoginOtpCommand(email, Wrong(app.Email.LastOtp!)));
         app.Clock.Advance(TimeSpan.FromMinutes(10).Add(TimeSpan.FromSeconds(1)));
 
         Assert.True((await app.Send(new LoginWithPasswordCommand(email, password))).IsSuccess);
-        var session = await app.Send(new VerifyLoginOtpCommand(email, app.Email.LastOtp!, ClientType.Web, null));
+        var session = await app.Send(new VerifyLoginOtpCommand(email, app.Email.LastOtp!));
 
         Obs.Write(output, $"session after the lock expired: success={session.IsSuccess}");
         Assert.True(session.IsSuccess);

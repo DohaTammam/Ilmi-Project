@@ -1,3 +1,4 @@
+using Ilmi.Modules.Notifications.Domain;
 using Ilmi.Modules.Notifications.Domain.Entities;
 using Ilmi.Modules.Notifications.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -5,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Ilmi.Modules.Notifications.Infrastructure.Persistence.Configurations;
 
-/// <summary>notifications.notification_templates. Not seeded: the SRS messages MSG001-MSG005 and their categories are not in the repository.</summary>
+/// <summary>notifications.notification_templates, seeded with the SRS messages MSG001-MSG005 (docs/db-final/db-seed-data.md 3.1).</summary>
 public sealed class NotificationTemplateConfiguration : IEntityTypeConfiguration<NotificationTemplate>
 {
     public void Configure(EntityTypeBuilder<NotificationTemplate> b)
@@ -17,7 +18,18 @@ public sealed class NotificationTemplateConfiguration : IEntityTypeConfiguration
         b.Property(x => x.Description).HasMaxLength(250);
         b.Property(x => x.CreatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
         b.Property(x => x.UpdatedOn).HasColumnName("updated_at").HasDefaultValueSql("SYSUTCDATETIME()");
+
+        // All five are "Email & System Notification" in the SRS: an email and an in-app item. All are account or security messages,
+        // so user opt-outs never apply to them (G14).
+        b.HasData(
+            new NotificationTemplate(TemplateCodes.RegistrationCompleted, TemplateCategory.Account, true, "Self-registration completed (UC002)", SeedTime),
+            new NotificationTemplate(TemplateCodes.PasswordChanged, TemplateCategory.Security, true, "Password changed or reset (UC008, Forgot Password)", SeedTime),
+            new NotificationTemplate(TemplateCodes.DependentCreated, TemplateCategory.Account, true, "Dependent account created by a Parent (UC013)", SeedTime),
+            new NotificationTemplate(TemplateCodes.AccountLinked, TemplateCategory.Account, true, "Account linked to a parent (UC014)", SeedTime),
+            new NotificationTemplate(TemplateCodes.DependentSelfUnlinked, TemplateCategory.Account, true, "Dependent self-unlinked; sent to the former parents (UC016)", SeedTime));
     }
+
+    private static readonly DateTime SeedTime = new(2026, 12, 7, 0, 0, 0, DateTimeKind.Utc);
 }
 
 /// <summary>notifications.notifications. user_id is a logical reference to users.users.id: no foreign key.</summary>

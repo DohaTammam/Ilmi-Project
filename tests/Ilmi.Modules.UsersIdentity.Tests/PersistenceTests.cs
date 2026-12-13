@@ -191,6 +191,18 @@ public class PersistenceTests(SqlServerFixture db)
     }
 
     [Fact]
+    public async Task Client_type_is_optional_but_still_limited_to_Web_or_Mobile()
+    {
+        // Password login and Google/Apple sign-in take no client type, so their sessions and audit rows store NULL.
+        Assert.Equal(["login_audit:YES", "user_sessions:YES"], (await Sql(
+            "SELECT TABLE_NAME + ':' + IS_NULLABLE AS [Value] FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'users' AND COLUMN_NAME = 'client_type'")).Order().ToList());
+        await using var ctx = db.NewContext();
+        var error = await SqlError(() => ctx.Database.ExecuteSqlRawAsync(
+            "INSERT users.login_audit (login_method, outcome, client_type, occurred_at) VALUES ('PasswordOtp', 'Success', 'Tablet', SYSUTCDATETIME())"));
+        Assert.Contains("ck_login_audit_client_type", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Seeding_is_repeatable_and_creates_no_duplicates()
     {
         await using var ctx = db.NewContext();
@@ -291,21 +303,19 @@ public class PersistenceTests(SqlServerFixture db)
     }
 
     [Fact]
-    public async Task Mobile_e164_is_unique_across_all_External_accounts_children_included()
+    public async Task Mobile_e164_may_be_shared_by_several_accounts_since_BR05_and_stays_indexed()
     {
+        // BR05: dependents may share a mobile number (usually the Parent's). The database therefore no longer enforces uniqueness;
+        // self-registration still refuses a mobile in use in the application (registration.mobile_taken, see the registration tests).
         var mobile = TestApp.NewMobile();
         var adult = await Save(NewUser(new DateOnly(1985, 1, 1), mobile));
         Assert.Equal(LifeStage.Adult, adult.LifeStage);
         Assert.Equal("+966" + mobile, adult.MobileE164);
+        foreach (var dob in new[] { new DateOnly(2016, 1, 1), new DateOnly(2011, 1, 1) })   // a Child and a Teen with the same number
+            Assert.Equal("+966" + mobile, (await Save(NewUser(dob, mobile))).MobileE164);
 
-        await using var ctx = db.NewContext();
-        foreach (var dob in new[] { new DateOnly(2016, 1, 1), new DateOnly(2011, 1, 1), new DateOnly(1990, 1, 1) })   // a Child, a Teen, another Adult
-        {
-            ctx.ChangeTracker.Clear();
-            ctx.AddAccount(NewUser(dob, mobile));
-            var ex = await Assert.ThrowsAsync<DbUpdateException>(() => ctx.SaveChangesAsync());
-            Assert.Contains("ux_external_user_profiles_mobile_e164", ex.GetBaseException().Message);
-        }
+        var indexes = await Sql("SELECT name + ':' + CAST(is_unique AS varchar) AS [Value] FROM sys.indexes WHERE object_id = OBJECT_ID('users.external_user_profiles') AND name LIKE '%mobile_e164%'");
+        Assert.Equal(["ix_external_user_profiles_mobile_e164:0"], indexes);
     }
 
     [Fact]

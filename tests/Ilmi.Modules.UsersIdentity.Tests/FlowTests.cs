@@ -196,7 +196,7 @@ public class LoginAndSessionFlowTests(SqlServerFixture db)
         var step1 = await app.Send(new LoginWithPasswordCommand(email.ToUpperInvariant(), password));
         Assert.True(step1.IsSuccess);
         Assert.Equal(OtpPurpose.Login, app.Email.LastOtpPurpose);
-        var session = await app.Send(new VerifyLoginOtpCommand(email, app.Email.LastOtp!, ClientType.Web, null));
+        var session = await app.Send(new VerifyLoginOtpCommand(email, app.Email.LastOtp!));
         Assert.True(session.IsSuccess);
         Assert.Equal(userId, session.Value.UserId);
         Assert.NotEmpty(session.Value.Token);
@@ -204,7 +204,9 @@ public class LoginAndSessionFlowTests(SqlServerFixture db)
         await using var ctx = db.NewContext();
         var stored = await ctx.UserSessions.AsNoTracking().SingleAsync(s => s.Id == session.Value.SessionId);
         Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(session.Value.Token)), stored.RefreshTokenHash);   // only the hash is stored
-        Assert.Equal(stored.IssuedAt.AddSeconds(app.Options.SessionWebTimeoutSeconds), stored.ExpiresAt);   // sliding expiry, default one year
+        Assert.Equal(stored.IssuedAt + app.Options.SessionTimeout(null), stored.ExpiresAt);   // sliding expiry, default one year
+        Assert.Null(stored.ClientType);                                                              // verify-otp takes no client type
+        Assert.Null(stored.DeviceId);                                                                // ... and no device id
         Assert.Equal(stored.IssuedAt, stored.LastUsedAt);
         Assert.Equal(1, await ctx.LoginAudits.CountAsync(a => a.UserId == userId && a.Outcome == LoginOutcome.Success && a.LoginMethod == LoginMethod.PasswordOtp));
     }
@@ -398,7 +400,7 @@ public class PasswordAndSocialFlowTests(SqlServerFixture db)
         var subject = $"google-{Guid.NewGuid():N}";
         var token = app.External.Issue(subject, email);
         var register = await app.Send(new RegisterWithExternalProviderCommand(ExternalProvider.Google, token, "Noor", "Salem", (short)1, TestApp.NewMobile(),
-            new DateOnly(1992, 2, 2), Gender.Female, false, null, "ar", true, ClientType.Mobile, null));
+            new DateOnly(1992, 2, 2), Gender.Female, false, null, "ar", true, null));
         Assert.True(register.IsSuccess, register.Error?.Message);
         var userId = register.Value.UserId;
 
@@ -417,9 +419,45 @@ public class PasswordAndSocialFlowTests(SqlServerFixture db)
         app.Current.UserId = userId;
         Assert.Equal("password.not_applicable", (await app.Send(new ChangePasswordCommand("a", "b-long-enough-password"))).Error!.Code);
 
-        var again = await app.Send(new LoginWithExternalProviderCommand(ExternalProvider.Google, app.External.Issue(subject, email), ClientType.Web, null));
+        var again = await app.Send(new LoginWithExternalProviderCommand(ExternalProvider.Google, app.External.Issue(subject, email)));
         Assert.True(again.IsSuccess);                                                                    // Google/Apple sign-in needs no OTP
         Assert.Equal(userId, again.Value.UserId);
+    }
+
+    [Fact]
+    public async Task Sign_ins_without_a_client_type_store_none_and_use_the_shorter_session_timeout()
+    {
+        await using var app = new TestApp(db, o => { o.SessionWebTimeoutSeconds = 7200; o.SessionMobileTimeoutSeconds = 3600; });
+        var email = TestApp.NewEmail();
+        var subject = $"google-{Guid.NewGuid():N}";
+        var register = await app.Send(new RegisterWithExternalProviderCommand(ExternalProvider.Google, app.External.Issue(subject, email), "Noor", "Salem", (short)1,
+            TestApp.NewMobile(), new DateOnly(1992, 2, 2), null, false, null, "en", true, null));
+        Assert.True(register.IsSuccess, register.Error?.Message);
+        var login = await app.Send(new LoginWithExternalProviderCommand(ExternalProvider.Google, app.External.Issue(subject, email)));
+        Assert.True(login.IsSuccess, login.Error?.Message);
+        var userId = register.Value.UserId;
+        Assert.Equal("auth.invalid_credentials", (await app.Send(new LoginWithPasswordCommand(email, "any-password-123456"))).Error!.Code);
+
+        await using var ctx = db.NewContext();
+        foreach (var id in new[] { register.Value.SessionId, login.Value.SessionId })
+        {
+            var stored = await ctx.UserSessions.AsNoTracking().SingleAsync(s => s.Id == id);
+            Assert.Null(stored.ClientType);                                                              // no client type is assumed
+            Assert.Equal(stored.IssuedAt.AddSeconds(3600), stored.ExpiresAt);                            // shorter of web/mobile
+        }
+        var audits = await ctx.LoginAudits.AsNoTracking().Where(a => a.UserId == userId).ToListAsync();
+        Assert.Equal(3, audits.Count);                                                                   // register, external login, failed password login
+        Assert.All(audits, a => Assert.Null(a.ClientType));
+    }
+
+    [Theory]
+    [InlineData(ClientType.Web, 7200)]
+    [InlineData(ClientType.Mobile, 3600)]
+    [InlineData(null, 3600)]
+    public void Session_timeout_follows_the_client_type_and_takes_the_shorter_one_without_it(ClientType? client, int expectedSeconds)
+    {
+        var options = new Ilmi.Modules.UsersIdentity.Application.IdentitySecurityOptions { SessionWebTimeoutSeconds = 7200, SessionMobileTimeoutSeconds = 3600 };
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds), options.SessionTimeout(client));
     }
 
     [Fact]
@@ -428,7 +466,7 @@ public class PasswordAndSocialFlowTests(SqlServerFixture db)
         await using var app = new TestApp(db);
         var subject = $"apple-{Guid.NewGuid():N}";
         RegisterWithExternalProviderCommand Form(string token, string? mobile = null) => new(ExternalProvider.Apple, token, "A", "B", (short)1, mobile ?? TestApp.NewMobile(),
-            new DateOnly(1990, 1, 1), null, false, null, "en", true, ClientType.Web, null);
+            new DateOnly(1990, 1, 1), null, false, null, "en", true, null);
 
         Assert.Equal("auth.external_email_unverified", (await app.Send(Form(app.External.Issue(subject, TestApp.NewEmail(), verified: false)))).Error!.Code);
         Assert.Equal("auth.external_token_invalid", (await app.Send(Form("forged-token"))).Error!.Code);
@@ -445,7 +483,7 @@ public class PasswordAndSocialFlowTests(SqlServerFixture db)
     public async Task Unregistered_social_login_is_refused()
     {
         await using var app = new TestApp(db);
-        var result = await app.Send(new LoginWithExternalProviderCommand(ExternalProvider.Google, app.External.Issue("nobody", TestApp.NewEmail()), ClientType.Web, null));
+        var result = await app.Send(new LoginWithExternalProviderCommand(ExternalProvider.Google, app.External.Issue("nobody", TestApp.NewEmail())));
         Assert.Equal("auth.external_login_not_registered", result.Error!.Code);
     }
 }
@@ -561,17 +599,19 @@ public class QuickLoginFlowTests(SqlServerFixture db)
     }
 
     [Fact]
-    public async Task A_different_user_signing_in_on_the_device_turns_the_previous_Quick_Login_off()
+    public async Task A_different_user_registering_with_Google_on_the_device_turns_the_previous_Quick_Login_off()
     {
+        // Only Google/Apple registration still sends a device id; password login and Google/Apple sign-in no longer do.
         var (app, userA, _, _) = await NewUser();
         await using var _ = app;
-        var (_, emailB, passwordB) = await app.RegisterAsync();
         var device = NewDevice();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         app.Current.UserId = userA;
         await app.Send(new RegisterQuickLoginCommand(device, DevicePlatform.Android, Convert.ToBase64String(key.ExportSubjectPublicKeyInfo())));
 
-        await app.LoginAsync(emailB, passwordB, ClientType.Mobile, device);
+        var registered = await app.Send(new RegisterWithExternalProviderCommand(ExternalProvider.Google, app.External.Issue($"google-{Guid.NewGuid():N}", TestApp.NewEmail()),
+            "Noor", "Salem", (short)1, TestApp.NewMobile(), new DateOnly(1992, 2, 2), null, false, null, "en", true, device));
+        Assert.True(registered.IsSuccess, registered.Error?.Message);
         await using var ctx = db.NewContext();
         var registration = await ctx.QuickLoginRegistrations.AsNoTracking().SingleAsync(r => r.DeviceId == device);
         Assert.False(registration.IsEnabled);

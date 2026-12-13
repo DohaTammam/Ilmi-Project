@@ -107,7 +107,8 @@ public sealed class ExternalUserConfiguration : IEntityTypeConfiguration<Externa
         b.Property(x => x.RowVersion).IsRowVersion();
         b.Ignore(x => x.CreatedBy).Ignore(x => x.UpdatedBy);   // the table has created_at/updated_at only
 
-        b.HasIndex(x => x.MobileE164).IsUnique().HasDatabaseName(ConstraintNames.UniqueMobile);          // one account per mobile, children included
+        // Not unique since BR05: dependents may share a mobile number. Self-registration still refuses a mobile in use (application check).
+        b.HasIndex(x => x.MobileE164).HasDatabaseName("ix_external_user_profiles_mobile_e164");
         b.HasIndex(x => x.QrCode).IsUnique().HasDatabaseName(ConstraintNames.UniqueQrCode);
         b.HasIndex(x => x.AvatarId).HasDatabaseName("ix_external_user_profiles_avatar_id");
         b.HasIndex(x => x.TermsAcceptedByUserId).HasDatabaseName("ix_external_user_profiles_terms_accepted_by");

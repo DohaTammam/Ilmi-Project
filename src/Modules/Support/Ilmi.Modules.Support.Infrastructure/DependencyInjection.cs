@@ -15,6 +15,8 @@ public static class DependencyInjection
         services.AddDbContext<SupportDbContext>((sp, options) => options
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", SupportDbContext.Schema))
             .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
+        services.AddScoped<Application.Abstractions.ISupportTicketRepository, SupportTicketRepository>();
+        services.AddScoped<Application.Abstractions.IUnitOfWork, UnitOfWork>();
         return services;
     }
 }

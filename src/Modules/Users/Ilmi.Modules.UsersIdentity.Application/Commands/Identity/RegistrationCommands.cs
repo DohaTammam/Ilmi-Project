@@ -110,10 +110,10 @@ public sealed class VerifyRegistrationHandler(
 public sealed record RegisterWithExternalProviderCommand(
     ExternalProvider Provider, string IdToken, string FirstName, string LastName, short MobileCountryId, string MobileNationalNumber,
     DateOnly DateOfBirth, Gender? Gender, bool NewsletterOptIn, List<short>? DisabilityTypeIds,
-    string Language, bool AcceptedTerms, ClientType ClientType, string? DeviceId) : ICommand<SessionDto>
+    string Language, bool AcceptedTerms, string? DeviceId) : ICommand<SessionDto>
 {
     // The default record ToString prints every property. ASP.NET logs action arguments with it at Trace level, so secrets are redacted here.
-    public override string ToString() => $"RegisterWithExternalProviderCommand {{ Provider = {Provider}, IdToken = ***, ClientType = {ClientType}, DeviceId = {DeviceId} }}";
+    public override string ToString() => $"RegisterWithExternalProviderCommand {{ Provider = {Provider}, IdToken = ***, DeviceId = {DeviceId} }}";
 }
 
 public sealed class RegisterWithExternalProviderValidator : AbstractValidator<RegisterWithExternalProviderCommand>
@@ -129,7 +129,6 @@ public sealed class RegisterWithExternalProviderValidator : AbstractValidator<Re
         RuleFor(x => x.DateOfBirth).NotEqual(default(DateOnly));
         RuleFor(x => x.Language).Must(l => Mapping.TryParseLanguage(l, out _));
         RuleFor(x => x.AcceptedTerms).Equal(true).WithMessage("The terms and conditions must be accepted.");
-        RuleFor(x => x.ClientType).IsInEnum();
         RuleFor(x => x.DeviceId).MaximumLength(100);
     }
 }
@@ -176,8 +175,8 @@ public sealed class RegisterWithExternalProviderHandler(
                 if (made.IsFailure) throw new Rollback(made.Error!);
                 var linked = await accounts.AddExternalLoginAsync(user, c.Provider, identity.Subject, identity.Email, IsPrivateRelay(c.Provider, identity.Email), token);
                 if (linked.IsFailure) throw new Rollback(linked.Error!);
-                session = sessions.Create(user.Id, c.ClientType, c.DeviceId);
-                audit.Add(LoginAudit.Record(user.Id, c.Provider == ExternalProvider.Google ? LoginMethod.Google : LoginMethod.Apple, LoginOutcome.Success, c.ClientType, c.DeviceId, now, identity.Email));
+                session = sessions.Create(user.Id, null, c.DeviceId);
+                audit.Add(LoginAudit.Record(user.Id, c.Provider == ExternalProvider.Google ? LoginMethod.Google : LoginMethod.Apple, LoginOutcome.Success, null, c.DeviceId, now, identity.Email));
                 if (c.DeviceId is not null) await quickLogin.DisableOtherUsersOnDeviceAsync(c.DeviceId, user.Id, token);
                 await uow.SaveChangesAsync(token);
             }, ct);

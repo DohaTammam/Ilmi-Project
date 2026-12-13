@@ -38,8 +38,16 @@ public sealed class IdentitySecurityOptions
     public TimeSpan OtpResendCooldown => TimeSpan.FromSeconds(OtpResendCooldownSeconds);
     public TimeSpan OtpRequestWindow => TimeSpan.FromMinutes(OtpRequestWindowMinutes);
     public TimeSpan OtpLifetime => TimeSpan.FromSeconds(OtpExpirySeconds);
-    public TimeSpan SessionTimeout(Domain.Enums.ClientType client) =>
-        TimeSpan.FromSeconds(client == Domain.Enums.ClientType.Web ? SessionWebTimeoutSeconds : SessionMobileTimeoutSeconds);
+    /// <summary>
+    /// Web or mobile timeout by client type. A session with no client type gets the shorter of the two, so it never outlives
+    /// either configured limit (no client type is assumed for it).
+    /// </summary>
+    public TimeSpan SessionTimeout(Domain.Enums.ClientType? client) => TimeSpan.FromSeconds(client switch
+    {
+        Domain.Enums.ClientType.Web => SessionWebTimeoutSeconds,
+        Domain.Enums.ClientType.Mobile => SessionMobileTimeoutSeconds,
+        _ => Math.Min(SessionWebTimeoutSeconds, SessionMobileTimeoutSeconds)
+    });
 
     /// <summary>Fails fast at startup when an OTP value is unusable. Throws one exception that lists every problem.</summary>
     public void ValidateOtp()

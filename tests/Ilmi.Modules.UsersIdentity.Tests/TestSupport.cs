@@ -177,11 +177,11 @@ public sealed class TestApp : IAsyncDisposable
     }
 
     /// <summary>Password login followed by the emailed code. Returns the session.</summary>
-    public async Task<SessionDto> LoginAsync(string email, string password, ClientType client = ClientType.Web, string? deviceId = null)
+    public async Task<SessionDto> LoginAsync(string email, string password)
     {
         var step1 = await Send(new LoginWithPasswordCommand(email, password));
         Assert.True(step1.IsSuccess, step1.Error?.Message);
-        var step2 = await Send(new VerifyLoginOtpCommand(email, Email.LastOtp!, client, deviceId));
+        var step2 = await Send(new VerifyLoginOtpCommand(email, Email.LastOtp!));
         Assert.True(step2.IsSuccess, step2.Error?.Message);
         return step2.Value;
     }

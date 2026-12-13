@@ -25,7 +25,7 @@ Every column, index and constraint is documented in [db-table-reference.md](../.
 | Rules | `user_rule_assignments` (PK `user_id`: one current Rule), `user_rule_history` (append-only) |
 | Module authentication | `otp_challenges`, `verification_lockouts` (scopes `OtpEmail`, `AddDependent`), `user_sessions` (sliding, default one year), `quick_login_registrations`, `login_audit` (append-only) |
 
-**Mobile numbers are unique across all External accounts, children included** (`ux_external_user_profiles_mobile_e164` over the full international number); internal phones are not unique. Email is the login identifier. Passwords (Identity hash), lockout (5 failures, 10 minutes) and external logins are handled by Identity;
+**Self-registration refuses a mobile number already in use** (application check over the full international number). **Dependents created by a Parent may share a number** (BR05, migration `AllowSharedMobileForDependents`: the index `ix_external_user_profiles_mobile_e164` is no longer unique). Internal phones are not unique. Email is the login identifier. Passwords (Identity hash), lockout (5 failures, 10 minutes) and external logins are handled by Identity;
 social-only users have a null `password_hash`. Identity roles are security roles, separate from the business Rules.
 
 ## Identity is isolated from the Domain
@@ -37,7 +37,7 @@ Use cases depend only on the `IUserAccountManager` port, implemented in Infrastr
 
 | Project | Contents |
 |---|---|
-| `Contracts` | `IUserDirectory`, `IUserRuleService` (Family: Adult ↔ Parent), `IAddDependentLockout`, DTOs. The only surface other modules may use |
+| `Contracts` | `IUserDirectory`, `IUserRuleService` (Family: Adult ↔ Parent), `IAddDependentLockout`, `IDependentAccounts` (Family: Add Dependent, UC013), DTOs. The only surface other modules may use |
 | `Domain` | `User` (plain class, no Identity) with `ExternalUser` (external_user_profiles) / `InternalUser` profiles, settings, needs, Rule assignments/history, OTP, sessions, Quick Login, audit; `AgeBands`, `EmailAddress`, `QrCode`; enums |
 | `Application` | commands/queries/handlers (`Commands|Queries/Users|Identity`), FluentValidation validators, `OtpService`, `SessionService`, ports for the Identity account manager, email, social tokens and Quick Login crypto |
 | `Infrastructure` | `UsersIdentityDbContext` (an `IdentityDbContext`), `ApplicationUser` / `ApplicationRole` (Identity), entity configurations, `UserAccountManager` (implements `IUserAccountManager` over `UserManager`), `AuditSaveChangesInterceptor` (UpdatedOn, append-only guard), repositories, security adapters, migrations `InitialUsersIdentity` and `AlignWithDbReferenceRev3` |

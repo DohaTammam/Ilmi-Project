@@ -15,7 +15,13 @@ public sealed class TicketTypeConfiguration : IEntityTypeConfiguration<TicketTyp
         b.Property(x => x.NameEn).HasMaxLength(100).IsRequired();
         b.Property(x => x.NameAr).HasMaxLength(100).IsRequired();
         b.HasIndex(x => x.Code).IsUnique().HasDatabaseName("ux_ticket_types_code");
-        // Not seeded: the five request types (SRS list DDL01) are not available in the repository.
+        // The five request types of SRS list DDL01 (docs/db-final/db-seed-data.md 4.1). The codes are the proposed ones from that document.
+        b.HasData(
+            new TicketType(1, "Feedback", "Feedback", "الملاحظات", 1),
+            new TicketType(2, "BugReport", "Bug Report", "إبلاغ عن مشكلة تقنية", 2),
+            new TicketType(3, "Inquiry", "Inquiry", "استفسار", 3),
+            new TicketType(4, "Complaint", "Complaints", "الشكاوى", 4),
+            new TicketType(5, "Other", "Other", "اخرى", 5));
     }
 }
 

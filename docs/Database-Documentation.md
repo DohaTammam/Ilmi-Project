@@ -31,6 +31,7 @@ This document describes every module, table and attribute (column) of the Ilmi d
 - [1. Module Platform](#module-platform)
   - [1.1 `platform.system_settings`](#t-platform_system_settings)
   - [1.2 `platform.country_calling_codes`](#t-platform_country_calling_codes)
+  - [1.3 `platform.attachments`](#t-platform_attachments)
 - [2. Module Users & Identity](#module-users)
   - [2.1 `users.users`](#t-users_users)
   - [2.2 `users.external_user_profiles`](#t-users_external_user_profiles)
@@ -85,7 +86,7 @@ This document describes every module, table and attribute (column) of the Ilmi d
 <a id="differences-design-vs-implementation"></a>
 ## Differences between the approved design and the current implementation
 
-Result of comparing all 43 tables (363 columns) with the live schema produced by the migrations. **Names, data types and nullability of all 363 columns match the design** (the earlier differences D2, D5 and D11 were resolved by migration `AlignDefaultsAndIdentityKeyLengths`). All primary keys, foreign keys (targets), unique indexes, filtered indexes, CHECK constraints and the sequence match. The differences are:
+Result of comparing all 43 tables (363 columns) with the live schema produced by the migrations. **Names and data types of all 363 columns match the design, and nullability matches except for the two `client_type` columns (D12)** (the earlier differences D2, D5 and D11 were resolved by migration `AlignDefaultsAndIdentityKeyLengths`). All primary keys, foreign keys (targets), unique indexes, filtered indexes, CHECK constraints and the sequence match. The differences are:
 
 | # | Area | Approved design | Current implementation |
 |---|---|---|---|
@@ -94,12 +95,13 @@ Result of comparing all 43 tables (363 columns) with the live schema produced by
 | D3 | Extra indexes (foreign-key support) | Not listed | 13 additional indexes: `IX_exhibitions_node_id`, `ix_notifications_template_code`, `ix_notification_deliveries_template_code`, `IX_user_rule_history_changed_by_user_id`, `IX_user_rule_history_from_rule_id`, `IX_user_rule_history_to_rule_id`, `IX_users_created_by_user_id`, `IX_users_updated_by_user_id`, `ix_support_tickets_ticket_type_id`, `ix_support_tickets_status_code`, `ix_user_rule_assignments_assigned_by`, `ix_external_user_profiles_terms_accepted_by`, `ix_otp_challenges_initiated_by_user_id`. |
 | D4 | Defaults and identity not stated in the design | `verification_lockouts.updated_at` has no default; `cms.update_categories.id` is only `smallint` PK | `verification_lockouts.updated_at` defaults to `SYSUTCDATETIME()`; `cms.update_categories.id` is an `IDENTITY` column. All other defaults named in the design (`created_at`, `updated_at`, `attempt_count`, `is_read`, `account_status`, `is_active`, the opt-ins, `ticket_number`, `status_code`) match. |
 | D5 | Stray database defaults (**resolved**) | None | **Resolved by migration `AlignDefaultsAndIdentityKeyLengths`:** the 16 placeholder defaults (empty string, 0, empty GUID, `0001-01-01`) that `AlignWithDbReferenceRev3` created on NOT NULL columns of `users.users`, `external_user_profiles`, `rules`, `verification_lockouts`, `login_audit` and `user_sessions` are dropped. The users schema now has 17 default constraints, all stated in the design or the EF model. |
-| D6 | Seed data | Countries (63, DDL03), ticket types (5, DDL01), notification templates (MSG001–MSG005), about 20 system settings, 4 disability types, 5 Rules (Arabic names confirmed), `Submitted` status | Seeded: `platform.country_calling_codes` 245 rows (migration `SeedCountryCallingCodes`, all countries and territories, not the 63 of DDL03: see its Implementation block); `platform.system_settings` 9 rows; `users.disability_types` 4 rows; `users.rules` 5 rows (`name_ar` NULL); `support.ticket_statuses` 1 row (`Submitted`). **Empty:** `support.ticket_types`, `notifications.notification_templates`, `users.avatars`, `cms.update_categories`. The seeded rows are listed in each table's Implementation block. |
+| D6 | Seed data | Countries (63, DDL03), ticket types (5, DDL01), notification templates (MSG001–MSG005), about 20 system settings, 4 disability types, 5 Rules (Arabic names confirmed), `Submitted` status | Seeded: `platform.country_calling_codes` 245 rows (migration `SeedCountryCallingCodes`, all countries and territories, not the 63 of DDL03: see its Implementation block); `platform.system_settings` 9 rows; `users.disability_types` 4 rows; `users.rules` 5 rows (`name_ar` NULL); `support.ticket_statuses` 1 row (`Submitted`); `support.ticket_types` 5 rows (migration `SeedTicketTypes`). **Empty:** `notifications.notification_templates`, `users.avatars`, `cms.update_categories`. The seeded rows are listed in each table's Implementation block. |
 | D7 | Self-references of `users.users` | `created_by_user_id` and `updated_by_user_id` are foreign keys (self) | Implemented as designed. An earlier version of this document wrongly showed them as plain columns; corrected. |
 | D8 | Object names | Not specified | Module-owned indexes are `ux_*` (unique) and `ix_*`; CHECKs are `ck_*` (`CK_rules_age_range` as in the design); foreign keys are `FK_<table>_<referenced table>_<column>`; primary keys are `PK_<table>`. Identity-created indexes keep Identity-style names (`RoleNameIndex`, `IX_user_roles_role_id`, `IX_user_claims_user_id`, `IX_role_claims_role_id`). |
 | D9 | Collation | `qr_code` uses `Latin1_General_100_BIN2` | As designed. `locale` (Cms) and `language` (`user_settings`) use the database default collation (`SQL_Latin1_General_CP1_CI_AS` on the test server). |
 | D10 | Behavior behind audit columns (not a schema difference) | `created_by_user_id` / `updated_by_user_id` are set by the audit interceptor from the signed-in user | Only the Users & Identity module has a current-user port. In the other modules the interceptors set the timestamps only; `*_by` columns (`platform.system_settings.updated_by_user_id`, `family.family_links.created_by_user_id` / `updated_by_user_id`, etc.) stay NULL until a current-user port is added. `users.login_audit.ip_address` is never filled (policy Q16 open). |
 | D11 | Default `0` on counters (**resolved**) | `users.otp_challenges.attempt_count` and `resend_count` default to `0` | **Resolved by migration `AlignDefaultsAndIdentityKeyLengths`:** both columns now have the database default `0` (`CONVERT([tinyint],(0))`), as designed. |
+| D12 | `client_type` nullability | `users.user_sessions.client_type` and `users.login_audit.client_type` are NOT NULL, CHECK `Web, Mobile` | **Changed by migration `MakeClientTypeOptional`:** both columns are nullable and the CHECKs are `[client_type] IS NULL OR [client_type] IN ('Web','Mobile')`. `POST /api/auth/login`, `login/verify-otp`, `login/external` and `register/external` no longer take a client type, so only Quick Login sets it (`Mobile`), and their rows store NULL (no value is assumed). A session with no client type uses the shorter of `session.web_timeout_seconds` and `session.mobile_timeout_seconds`. Existing rows keep their value. |
 
 Not part of the comparison: the documented Mermaid diagram and relationship list now include the two `users.users` self-references (D7) and the delete-behavior note (D1).
 
@@ -281,7 +283,7 @@ erDiagram
 <a id="module-platform"></a>
 ## 1. Module Platform
 
-**Schema:** `platform` · **Tables:** 2 (source states 2)
+**Schema:** `platform` · **Tables:** 3 (source states 3)
 
 **Module description (from source):**
 
@@ -376,6 +378,57 @@ none inside the module. Referenced **logically** by `users.external_user_profile
 - **CHECK constraints:** `ck_country_calling_codes_length`
 - **Seed data present:** 245 rows, added by migration `SeedCountryCallingCodes` (`CountryCallingCodeSeed.cs`, `HasData`): every ISO 3166 country and territory with its own assigned calling code, 206 distinct codes (shared codes kept: `+1` 25 regions, `+44` 4, `+590` 3, `+61` 3, and 8 codes shared by two). Saudi Arabia is id 1 and the only default row; the rest are alphabetical by English name from id 2, `sort_order` = id, all active. Sources: Google libphonenumber metadata (Python port `phonenumbers` 9.0.44) for calling codes, national **mobile** number length range and example (digits without the code); Unicode CLDR 49 (Babel 2.19.0) for the English and Arabic names. Excluded: non-geographic codes (+800, +808, +870, +878, +881, +882, +883, +888, +979) and Antarctica. Ids are stored by other modules and must never change; new countries take the next free id.
 - **Difference from the design:** the design says the table holds the 63 countries of SRS list DDL03. That list is not in the repository, so the implementation seeds all 245 regions instead and uses its own ids (only Saudi Arabia = 1 matches). **Open:** which of them the dropdown should offer (deactivate the others with `is_active = 0` in a later migration) and whether the SRS row numbers must be kept as ids; both need the SRS list.
+
+---
+
+<a id="t-platform_attachments"></a>
+### 1.3 `platform.attachments`
+
+**Table kind:** Entity
+
+**Purpose / description (from source):** one row per file uploaded by anyone, for any module (design revision 3). The file itself is in object storage; this table stores its metadata. A module that owns files links to these rows through its own link table.
+
+**Attributes:**
+
+| Attribute | Data Type | Primary Key | Foreign Key | Nullable | Default Value | Description |
+|---|---|---|---|---|---|---|
+| `id` | `uniqueidentifier` | Yes | No | No | Not Specified | Attachment id, generated by the application (sequential GUID). |
+| `original_file_name` | `nvarchar(255)` | No | No | No | Not Specified | The name as uploaded (file name part only). Display only; never a path. |
+| `stored_file_name` | `nvarchar(255)` | No | No | No | Not Specified | Generated name in storage: the id (32 hex digits) + `.` + extension. |
+| `file_extension` | `varchar(10)` | No | No | No | Not Specified | Lower case, no dot. Allowed values are each module's rule. |
+| `content_type` | `varchar(150)` | No | No | No | Not Specified | MIME type. |
+| `size_bytes` | `bigint` | No | No | No | Not Specified | File size; must be greater than 0. The maximum is each module's rule. |
+| `storage_path` | `nvarchar(500)` | No | No | No | Not Specified | Location in object storage: `attachments/<stored_file_name>`. Unique. |
+| `sha256` | `binary(32)` | No | No | Yes | Not Specified | Content hash. The application always records it on upload. |
+| `uploaded_by_user_id` | `uniqueidentifier` | No | logical → `users.users.id` | Yes | Not Specified | Who uploaded it. NULL for a guest or the system. |
+| `uploaded_at` | `datetime2(3)` | No | No | No | SYSUTCDATETIME() | Upload time (UTC). |
+| `is_deleted` | `bit` | No | No | No | 0 | Soft delete. |
+| `deleted_at` | `datetime2(3)` | No | No | Yes | Not Specified | Set when and only when `is_deleted = 1`. |
+| `deleted_by_user_id` | `uniqueidentifier` | No | logical → `users.users.id` | Yes | Not Specified | Who deleted it. NULL when the system did. |
+
+**Constraints:**
+
+- `size_bytes`: CHECK `> 0`
+- soft delete: CHECK `(is_deleted = 0 AND deleted_at IS NULL AND deleted_by_user_id IS NULL) OR (is_deleted = 1 AND deleted_at IS NOT NULL)`
+- `storage_path`: UQ
+
+**Indexes:**
+
+UQ `storage_path`; IX `(uploaded_by_user_id, uploaded_at DESC)`; filtered IX `(sha256) WHERE sha256 IS NOT NULL`; filtered IX `(deleted_at) WHERE is_deleted = 1` (storage clean-up job).
+
+**Relationships:**
+
+none (no foreign key at all). Referenced **logically** by any module link table through `Platform.Contracts.IAttachmentDirectory`. `support.ticket_attachments` is not yet converted to a link table (see 6.4).
+
+**Implementation (migration `AddAttachments`; not yet applied to the local database):**
+
+- **Primary key:** `PK_attachments` (id)
+- **Foreign keys:** none
+- **Unique indexes:** `ux_attachments_storage_path` (storage_path)
+- **Other indexes:** `ix_attachments_uploaded_by_uploaded_at` (uploaded_by_user_id, uploaded_at DESC); `ix_attachments_sha256` (sha256) WHERE ([sha256] IS NOT NULL); `ix_attachments_deleted_at` (deleted_at) WHERE ([is_deleted]=(1))
+- **CHECK constraints:** `ck_attachments_size_bytes`; `ck_attachments_soft_delete`
+- **Column defaults:** `uploaded_at` = `SYSUTCDATETIME()`; `is_deleted` = `0`
+- **Difference from the design:** the design's constraint names `CK_attachments_size_bytes` / `CK_attachments_soft_delete` follow the project's lower-case `ck_` convention here.
 
 ---
 
@@ -1022,18 +1075,18 @@ None stated in the source.
 |---|---|---|---|---|---|---|
 | `id` | `uniqueidentifier` | Yes | No | No | Not Specified | Session id (also placed in the access token). |
 | `user_id` | `uniqueidentifier` | No | FK → users.id, delete behavior Not Specified in design; implementation: NO ACTION | No | Not Specified | Whose session. |
-| `client_type` | `varchar(6)` | No | No | No | Not Specified | Which client. Each has its own timeout setting. |
-| `device_id` | `varchar(100)` | No | No | Yes | Not Specified | The mobile device id. NULL for web. |
+| `client_type` | `varchar(6)` | No | No | Yes | Not Specified | Which client. Each has its own timeout setting. NULL when the sign-in endpoint takes no client type (password login, Google/Apple); such a session uses the shorter of the two timeouts. |
+| `device_id` | `varchar(100)` | No | No | Yes | Not Specified | The mobile device id. Filled by Quick Login and by Google/Apple registration when the app sends it; NULL for password login and Google/Apple sign-in, which take no device id. |
 | `refresh_token_hash` | `binary(32)` | No | No | No | Not Specified | SHA-256 of the refresh token. The token itself stays only on the device. On refresh the app hashes what it receives and looks it up. |
 | `issued_at` | `datetime2(3)` | No | No | No | Not Specified | When the session started. |
 | `last_used_at` | `datetime2(3)` | No | No | No | Not Specified | Last refresh. Used for the sliding expiry. |
-| `expires_at` | `datetime2(3)` | No | No | No | Not Specified | `last_used_at` + `session.web_timeout_seconds` or `session.mobile_timeout_seconds` (default one year). It moves forward on each use (sliding, C3). |
+| `expires_at` | `datetime2(3)` | No | No | No | Not Specified | `last_used_at` + `session.web_timeout_seconds` or `session.mobile_timeout_seconds` (the shorter of the two when `client_type` is NULL; default one year). It moves forward on each use (sliding, C3). |
 | `revoked_at` | `datetime2(3)` | No | No | Yes | Not Specified | When the session was ended. NULL = still valid (if not expired). |
 | `revoked_reason` | `varchar(30)` | No | No | Yes | Not Specified | Why it ended. Filled together with `revoked_at`. |
 
 **Constraints:**
 
-- `client_type`: CHECK Web, Mobile
+- `client_type`: CHECK Web, Mobile (or NULL)
 - `refresh_token_hash`: UQ
 - `revoked_reason`: CHECK UserLogout, PasswordChanged, SystemRevoked
 
@@ -1123,8 +1176,8 @@ filtered UQ `(device_id) WHERE is_enabled = 1`; UQ `key_fingerprint`; IX `(user_
 | `login_method` | `varchar(12)` | No | No | No | Not Specified | How the user tried to log in. |
 | `outcome` | `varchar(30)` | No | No | No | Not Specified | The result. Lets support see exactly why a login failed. |
 | `email_masked` | `nvarchar(254)` | No | No | Yes | Not Specified | The email typed, partly hidden (for example `s***@gmail.com`), as the privacy requirements ask. NULL for Quick Login. |
-| `client_type` | `varchar(6)` | No | No | No | Not Specified | Which client was used. |
-| `device_id` | `varchar(100)` | No | No | Yes | Not Specified | Mobile device id. NULL for web. |
+| `client_type` | `varchar(6)` | No | No | Yes | Not Specified | Which client was used. NULL when the endpoint takes no client type (password login, Google/Apple); only Quick Login records `Mobile`. |
+| `device_id` | `varchar(100)` | No | No | Yes | Not Specified | Mobile device id. Filled by Quick Login and by Google/Apple registration when the app sends it; NULL for password login and Google/Apple sign-in. |
 | `ip_address` | `varchar(45)` | No | No | Yes | Not Specified | Caller's IP address (45 characters fits IPv6). Nullable until the logging policy (Q16) says whether it may be stored. |
 | `occurred_at` | `datetime2(3)` | No | No | No | Not Specified | When the attempt happened. |
 
@@ -1132,7 +1185,7 @@ filtered UQ `(device_id) WHERE is_enabled = 1`; UQ `key_fingerprint`; IX `(user_
 
 - `login_method`: CHECK PasswordOtp, Google, Apple, QuickLogin
 - `outcome`: CHECK Success, InvalidCredentials, InvalidOtp, Locked, Inactive, SocialEmailExists, ... (final list fixed in code review)
-- `client_type`: CHECK Web, Mobile
+- `client_type`: CHECK Web, Mobile (or NULL)
 
 **Indexes:**
 
@@ -2144,7 +2197,8 @@ referenced by `support.support_tickets.ticket_type_id` (foreign key)
 - **Foreign keys:** none (references to other modules are logical)
 - **Unique indexes:** `ux_ticket_types_code` (code)
 - **Seed data present:** none (the table is created empty)
-- **Difference from the design:** the design says the 5 request types of SRS list DDL01 are seeded; the implementation seeds none (the list is not in the repository).
+- **Seed data present (5 rows):** added by migration `SeedTicketTypes`: 1 `Feedback`, 2 `BugReport`, 3 `Inquiry`, 4 `Complaint`, 5 `Other`, with the English and Arabic names of SRS list DDL01 (`docs/db-final/db-seed-data.md` 4.1), all active, `sort_order` = id.
+- **Difference from the design:** none for the rows; the codes are the ones that document marks as *proposed*.
 
 <a id="t-support_ticket_statuses"></a>
 ### 6.2 `support.ticket_statuses`

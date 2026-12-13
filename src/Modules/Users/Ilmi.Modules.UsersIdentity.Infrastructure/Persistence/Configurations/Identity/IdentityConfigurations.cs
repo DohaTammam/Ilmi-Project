@@ -63,12 +63,12 @@ public sealed class UserSessionConfiguration : IEntityTypeConfiguration<UserSess
     {
         b.ToTable("user_sessions", t =>
         {
-            t.HasCheckConstraint("ck_user_sessions_client_type", SqlChecks.In<ClientType>("client_type"));
+            t.HasCheckConstraint("ck_user_sessions_client_type", SqlChecks.In<ClientType>("client_type", nullable: true));
             t.HasCheckConstraint("ck_user_sessions_revoked_reason", SqlChecks.In<SessionRevokedReason>("revoked_reason", nullable: true));
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).ValueGeneratedNever();
-        b.Property(x => x.ClientType).HasConversion<string>().HasMaxLength(6).IsUnicode(false).IsRequired();
+        b.Property(x => x.ClientType).HasConversion<string>().HasMaxLength(6).IsUnicode(false);   // NULL: the endpoint takes no client type
         b.Property(x => x.DeviceId).HasMaxLength(100).IsUnicode(false);
         b.Property(x => x.RefreshTokenHash).HasColumnType("binary(32)").IsRequired();                // hash of the token, never the token
         b.Property(x => x.RevokedReason).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
@@ -117,14 +117,14 @@ public sealed class LoginAuditConfiguration : IEntityTypeConfiguration<LoginAudi
         {
             t.HasCheckConstraint("ck_login_audit_method", SqlChecks.In<LoginMethod>("login_method"));
             t.HasCheckConstraint("ck_login_audit_outcome", SqlChecks.In<LoginOutcome>("outcome"));
-            t.HasCheckConstraint("ck_login_audit_client_type", SqlChecks.In<ClientType>("client_type"));
+            t.HasCheckConstraint("ck_login_audit_client_type", SqlChecks.In<ClientType>("client_type", nullable: true));
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).ValueGeneratedOnAdd();
         b.Property(x => x.LoginMethod).HasConversion<string>().HasMaxLength(12).IsUnicode(false).IsRequired();
         b.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(30).IsUnicode(false).IsRequired();
         b.Property(x => x.EmailMasked).HasMaxLength(254);
-        b.Property(x => x.ClientType).HasConversion<string>().HasMaxLength(6).IsUnicode(false).IsRequired();
+        b.Property(x => x.ClientType).HasConversion<string>().HasMaxLength(6).IsUnicode(false);   // NULL: the endpoint takes no client type
         b.Property(x => x.DeviceId).HasMaxLength(100).IsUnicode(false);
         b.Property(x => x.IpAddress).HasMaxLength(45).IsUnicode(false);
         b.HasIndex(x => new { x.UserId, x.OccurredAt }).IsDescending(false, true).HasDatabaseName("ix_login_audit_user_occurred");

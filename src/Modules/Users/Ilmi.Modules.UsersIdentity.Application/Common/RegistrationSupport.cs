@@ -13,7 +13,10 @@ namespace Ilmi.Modules.UsersIdentity.Application.Common;
 public static class ConstraintNames
 {
     public const string UniqueNormalizedEmail = "ux_users_normalized_email";
-    /// <summary>mobile_e164 is unique across ALL External accounts, children included.</summary>
+    /// <summary>
+    /// Former unique index on mobile_e164. Since BR05 (dependents may share a mobile number) the index is not unique; self-registration
+    /// still refuses a mobile number in use, in the application (<see cref="RegistrationChecks.CheckAsync"/>).
+    /// </summary>
     public const string UniqueMobile = "ux_external_user_profiles_mobile_e164";
     public const string UniqueQrCode = "ux_external_user_profiles_qr_code";
     /// <summary>Unique index on the normalized user name (the user name is the email address).</summary>
@@ -59,12 +62,29 @@ public sealed class RegistrationChecks(IUserRepository users, ICountryDirectory 
         }
         return null;
     }
+
+    /// <summary>
+    /// The rules for a dependent created by a Parent (UC013): Child or Teen only, unused email, known lookups. The mobile number may be
+    /// shared with other accounts (BR05), so it is not checked for uniqueness.
+    /// </summary>
+    public async Task<Error?> CheckDependentAsync(RegistrationData d, CancellationToken ct)
+    {
+        if (AgeBands.Classify(d.DateOfBirth, Today) is not (LifeStage.Child or LifeStage.Teen)) return IdentityErrors.DependentAgeInvalid;
+        if (await users.EmailExistsAsync(EmailAddress.Normalize(d.Email), ct)) return IdentityErrors.EmailTaken;
+        if (d.DisabilityTypeIds.Count > 0)
+        {
+            var known = (await users.GetDisabilityTypesAsync(ct)).Where(t => t.IsActive).Select(t => t.Id).ToHashSet();
+            if (d.DisabilityTypeIds.Any(id => !known.Contains(id))) return IdentityErrors.UnknownDisabilityType;
+        }
+        return null;
+    }
 }
 
 /// <summary>Builds the External user, its profile, settings, Rule and declared needs, with a unique QR code. Does not save: the account manager creates it.</summary>
 public sealed class ExternalUserProvisioner(IUserRepository users, RegistrationChecks checks, TimeProvider clock, IdentitySecurityOptions options)
 {
-    public async Task<Result<User>> CreateAsync(RegistrationData d, CancellationToken ct)
+    /// <param name="termsAcceptedBy">The Parent who accepted the terms for a dependent; null when the user accepted them themself.</param>
+    public async Task<Result<User>> CreateAsync(RegistrationData d, CancellationToken ct, Guid? termsAcceptedBy = null)
     {
         string? qr = null;
         for (var attempt = 0; attempt < 5 && qr is null; attempt++)
@@ -77,7 +97,7 @@ public sealed class ExternalUserProvisioner(IUserRepository users, RegistrationC
         var now = clock.GetUtcNow().UtcDateTime;
         var created = User.CreateExternal(new NewExternalUser(d.FirstName, d.LastName, d.Email, d.MobileCountryId, d.MobileCallingCode,
             d.MobileNationalNumber, d.DateOfBirth, d.Gender, d.NewsletterOptIn, qr, null, options.TermsVersion,
-            d.TermsAcceptedAt, d.Language), checks.Today, now);
+            d.TermsAcceptedAt, d.Language, termsAcceptedBy), checks.Today, now);
         if (created.IsFailure) return created.Error!;
 
         var needs = created.Value.ReplaceAccessibilityNeeds(d.DisabilityTypeIds, now);

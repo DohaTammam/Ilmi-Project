@@ -16,6 +16,8 @@ public static class IdentityErrors
     public static readonly Error OtpRequestLimit = Error.Validation("otp.request_limit_reached", "Too many verification codes were requested. Try again later.");
     public static readonly Error OtpNothingToResend = Error.NotFound("otp.nothing_to_resend", "There is no verification to resend.");
     public static readonly Error EmailTaken = Error.Conflict("registration.email_taken", "This email address is already registered.");
+    public static readonly Error DependentAgeInvalid = Error.Validation("dependent.age_invalid", "A dependent must be a Child or a Teen (6 to 16 years old).");
+    public static readonly Error ParentNotAllowed = Error.Forbidden("dependent.parent_not_allowed", "This account cannot add a dependent.");
     public static readonly Error MobileTaken = Error.Conflict("registration.mobile_taken", "This mobile number is already in use.");
     public static readonly Error UnknownCountry = Error.Validation("registration.unknown_country", "The country is unknown or not available.");
     public static readonly Error MobileLengthInvalid = Error.Validation("registration.mobile_length_invalid", "The mobile number length is not valid for the selected country.");

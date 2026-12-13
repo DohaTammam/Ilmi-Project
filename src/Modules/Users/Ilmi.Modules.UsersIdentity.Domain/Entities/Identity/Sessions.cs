@@ -14,7 +14,8 @@ public sealed class UserSession
 
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
-    public ClientType ClientType { get; private set; }
+    /// <summary>The client the request said it came from. Null when the sign-in endpoint does not take a client type (password login, Google/Apple).</summary>
+    public ClientType? ClientType { get; private set; }
     public string? DeviceId { get; private set; }
     public byte[] RefreshTokenHash { get; private set; } = [];
     public DateTime IssuedAt { get; private set; }
@@ -24,7 +25,7 @@ public sealed class UserSession
     public DateTime? RevokedAt { get; private set; }
     public SessionRevokedReason? RevokedReason { get; private set; }
 
-    public static UserSession Create(Guid userId, ClientType clientType, string? deviceId, byte[] tokenHash, DateTime now, TimeSpan timeout) =>
+    public static UserSession Create(Guid userId, ClientType? clientType, string? deviceId, byte[] tokenHash, DateTime now, TimeSpan timeout) =>
         new() { Id = SequentialGuid.Create(), UserId = userId, ClientType = clientType, DeviceId = deviceId, RefreshTokenHash = tokenHash, IssuedAt = now, LastUsedAt = now, ExpiresAt = now + timeout };
 
     public bool IsActive(DateTime now) => RevokedAt is null && ExpiresAt > now;
@@ -111,12 +112,13 @@ public sealed class LoginAudit : IAppendOnly
     public LoginMethod LoginMethod { get; private set; }
     public LoginOutcome Outcome { get; private set; }
     public string? EmailMasked { get; private set; }
-    public ClientType ClientType { get; private set; }
+    /// <summary>Null when the sign-in endpoint does not take a client type.</summary>
+    public ClientType? ClientType { get; private set; }
     public string? DeviceId { get; private set; }
     public string? IpAddress { get; private set; }
     public DateTime OccurredAt { get; private set; }
 
-    public static LoginAudit Record(Guid? userId, LoginMethod method, LoginOutcome outcome, ClientType clientType, string? deviceId, DateTime now,
+    public static LoginAudit Record(Guid? userId, LoginMethod method, LoginOutcome outcome, ClientType? clientType, string? deviceId, DateTime now,
         string? email = null) =>
         new() { UserId = userId, LoginMethod = method, Outcome = outcome, ClientType = clientType, DeviceId = deviceId, OccurredAt = now,
                 EmailMasked = email is null ? null : MaskEmail(email) };
