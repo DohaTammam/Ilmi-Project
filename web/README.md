@@ -73,4 +73,4 @@ src/
   the API), Google/Apple sign-in (needs provider client IDs; the API supports it).
 - Accessibility modes (text size, contrast, motion) are frontend-only, stored per device.
 - Font: Noto Sans Arabic stands in for the licensed "Loew Next Arabic"; swap it in `src/styles/fonts.css`.
-- The logo is a placeholder wordmark (`components/ui/Logo.tsx`) until the asset is exported from Figma.
+- Logo: `src/assets/logo.svg` (from Figma), rendered by `components/ui/Logo.tsx` everywhere; `public/favicon.svg` is the same file.

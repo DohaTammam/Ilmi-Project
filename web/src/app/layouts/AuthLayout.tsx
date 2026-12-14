@@ -15,7 +15,7 @@ export function AuthLayout() {
     <div className="flex min-h-dvh bg-surface md:bg-surface-muted">
       <aside className="relative hidden w-[42%] max-w-xl flex-col justify-between overflow-hidden bg-navy p-12 text-white lg:flex">
         <Link to="/" aria-label={t('nav.home')}>
-          <Logo size="md" className="bg-white text-navy" />
+          <Logo size="md" />
         </Link>
         <div>
           <p className="font-brand text-4xl leading-tight font-extrabold">{t('onboarding.steps.0.title')}</p>

@@ -33,7 +33,7 @@ export default function OnboardingPage() {
     <div className="flex min-h-dvh flex-col bg-navy text-white">
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-6 py-6">
         <div className="flex items-center justify-between">
-          <Logo size="sm" className="bg-white text-navy" />
+          <Logo size="sm" />
           <div className="flex items-center gap-2">
             <LanguageToggle className="hover:bg-white/10" />
             {!last && (
