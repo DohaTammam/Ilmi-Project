@@ -1,0 +1,17 @@
+/*
+ * Font configuration: the ONLY place fonts are chosen.
+ *
+ * The Figma design uses the licensed "Loew Next Arabic" (ExtraBold) for headings and buttons and Arial for body text.
+ * Until the licensed files are available, Noto Sans Arabic (self-hosted through @fontsource, no external request) stands in.
+ *
+ * To switch to the licensed font: add its @font-face rules here (files in src/assets/fonts) and change --font-brand-family.
+ */
+@import '@fontsource/noto-sans-arabic/400.css';
+@import '@fontsource/noto-sans-arabic/600.css';
+@import '@fontsource/noto-sans-arabic/700.css';
+@import '@fontsource/noto-sans-arabic/800.css';
+
+:root {
+  --font-brand-family: 'Noto Sans Arabic', 'Loew Next Arabic', Arial, sans-serif;
+  --font-body-family: Arial, 'Noto Sans Arabic', 'Helvetica Neue', sans-serif;
+}
